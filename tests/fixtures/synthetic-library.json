@@ -1,0 +1,415 @@
+{
+  "fixtureVersion": 1,
+  "description": "Original synthetic library for PoiesisCodex tests. Not real manuscripts. IDs are readable slugs; seeders map them to UUIDs.",
+  "series": [
+    {
+      "id": "salt-ledger",
+      "title": "The Salt Ledger",
+      "novels": ["tidewater-oath", "lantern-tithe"]
+    }
+  ],
+  "novels": [
+    {
+      "id": "tidewater-oath",
+      "title": "Tidewater Oath",
+      "seriesId": "salt-ledger",
+      "authorName": "A. Synthetic",
+      "defaultPov": "third-limited",
+      "defaultTense": "past",
+      "language": "en",
+      "acts": [
+        {
+          "id": "to-a1",
+          "title": "The Harbour Watch",
+          "chapters": [
+            { "id": "to-c1", "title": "Low Tide", "scenes": ["to-s01", "to-s02"] },
+            { "id": "to-c2", "title": "The Seal", "scenes": ["to-s03", "to-s04"] }
+          ]
+        },
+        {
+          "id": "to-a2",
+          "title": "Salt and Exile",
+          "chapters": [
+            { "id": "to-c3", "title": "Stripped", "scenes": ["to-s05", "to-s06"] },
+            { "id": "to-c4", "title": "The Marsh Road", "scenes": ["to-s07", "to-s08"] }
+          ]
+        },
+        {
+          "id": "to-a3",
+          "title": "High Water",
+          "chapters": [
+            { "id": "to-c5", "title": "Return", "scenes": ["to-s09", "to-s10"] },
+            { "id": "to-c6", "title": "The Captaincy", "scenes": ["to-s11", "to-s12"] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lantern-tithe",
+      "title": "The Lantern Tithe",
+      "seriesId": "salt-ledger",
+      "authorName": "A. Synthetic",
+      "defaultPov": "third-limited",
+      "defaultTense": "past",
+      "language": "en",
+      "acts": [
+        {
+          "id": "lt-a1",
+          "title": "Ash Season",
+          "chapters": [
+            { "id": "lt-c1", "title": "The Tithe", "scenes": ["lt-s01", "lt-s02"] },
+            { "id": "lt-c2", "title": "Lanterns Out", "scenes": ["lt-s03"] }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orchard-of-clocks",
+      "title": "Orchard of Clocks",
+      "seriesId": null,
+      "authorName": "B. Placeholder",
+      "defaultPov": "first",
+      "defaultTense": "present",
+      "language": "en",
+      "acts": [
+        {
+          "id": "oc-a1",
+          "title": "Spring Winding",
+          "chapters": [{ "id": "oc-c1", "title": "Blossom Gears", "scenes": ["oc-s01", "oc-s02"] }]
+        }
+      ]
+    },
+    {
+      "id": "glass-harbor",
+      "title": "Glass Harbor",
+      "seriesId": null,
+      "authorName": "C. Fixture",
+      "defaultPov": "third-limited",
+      "defaultTense": "past",
+      "language": "en",
+      "acts": [
+        {
+          "id": "gh-a1",
+          "title": "Fog",
+          "chapters": [{ "id": "gh-c1", "title": "Arrival", "scenes": ["gh-s01"] }]
+        }
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "id": "to-s01",
+      "title": "Night watch",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira stands the harbour watch and notices a ship without lanterns.",
+      "prose": "Mira Vell kept the night watch on the harbour wall while the tide went out."
+    },
+    {
+      "id": "to-s02",
+      "title": "The dark ship",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "The unlit ship unloads crates at Miravel Gate.",
+      "prose": "At Miravel Gate the crates came ashore without a single lantern lit."
+    },
+    {
+      "id": "to-s03",
+      "title": "Torin's warning",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Torin warns his sister not to report what she saw.",
+      "prose": "Torin caught her sleeve. \"Leave it, Mira. Vell blood keeps quiet.\""
+    },
+    {
+      "id": "to-s04",
+      "title": "The report",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira reports the ship to the Harbourmaster anyway.",
+      "prose": "She laid the report on the Harbourmaster's desk and stood to attention."
+    },
+    {
+      "id": "to-s05",
+      "title": "Stripped of rank",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira is stripped of her rank and exiled to the marshes.",
+      "prose": "They cut the gull badge from her coat in front of the whole watch."
+    },
+    {
+      "id": "to-s06",
+      "title": "Author notes (excluded)",
+      "povEntryId": null,
+      "aiExcluded": true,
+      "summary": "Excluded scene: author scratch notes that must never reach AI context.",
+      "prose": "EXCLUDED-SCENE-MARKER: the Harbourmaster is secretly the smuggler."
+    },
+    {
+      "id": "to-s07",
+      "title": "Marsh road",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira walks the marsh road with nothing but her boots.",
+      "prose": "The marsh road swallowed her footprints as fast as she made them."
+    },
+    {
+      "id": "to-s08",
+      "title": "The salt-cutters",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Salt-cutters take Mira in.",
+      "prose": "The salt-cutters asked no questions and gave her a knife and a bunk."
+    },
+    {
+      "id": "to-s09",
+      "title": "Return",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira returns to the city during the spring flood.",
+      "prose": "She came back on the flood tide with mud to her knees."
+    },
+    {
+      "id": "to-s10",
+      "title": "Proof",
+      "povEntryId": "torin-vell",
+      "aiExcluded": false,
+      "summary": "Torin finds the ledger that proves the smuggling.",
+      "prose": "Torin opened the ledger and found every lantern-less ship written in salt-ink."
+    },
+    {
+      "id": "to-s11",
+      "title": "The hearing",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "The council hears the evidence.",
+      "prose": "The council listened in silence while the ledger was read aloud."
+    },
+    {
+      "id": "to-s12",
+      "title": "Captain of the watch",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira is named captain of the harbour watch.",
+      "prose": "They pinned the silver gull to Mira's collar and called her Captain."
+    },
+    {
+      "id": "lt-s01",
+      "title": "Ash on the water",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Captain Mira inspects the lantern tithe.",
+      "prose": "Captain Vell counted the tithe lanterns twice and trusted neither count."
+    },
+    {
+      "id": "lt-s02",
+      "title": "The Lantern Gate",
+      "povEntryId": "mira-vell",
+      "aiExcluded": false,
+      "summary": "Mira loses her left eye defending the Lantern Gate.",
+      "prose": "The blade took her left eye, and still she held the gate."
+    },
+    {
+      "id": "lt-s03",
+      "title": "Lanterns out",
+      "povEntryId": "torin-vell",
+      "aiExcluded": false,
+      "summary": "Torin keeps vigil by his sister's bed.",
+      "prose": "Torin kept the lamp low so it would not wake her."
+    },
+    {
+      "id": "oc-s01",
+      "title": "First winding",
+      "povEntryId": "oriel-hask",
+      "aiExcluded": false,
+      "summary": "Oriel winds the orchard's oldest clock-tree.",
+      "prose": "I wind the oldest tree first, because it remembers the most."
+    },
+    {
+      "id": "oc-s02",
+      "title": "A stopped tree",
+      "povEntryId": "oriel-hask",
+      "aiExcluded": false,
+      "summary": "One tree has stopped at midnight.",
+      "prose": "One tree has stopped at midnight and will not start again."
+    },
+    {
+      "id": "gh-s01",
+      "title": "Fog arrival",
+      "povEntryId": "gh-mira",
+      "aiExcluded": false,
+      "summary": "A glassblower named Mira arrives in a fog-bound town.",
+      "prose": "Mira the glassblower stepped off the ferry into fog as thick as wool."
+    }
+  ],
+  "codexEntries": [
+    {
+      "id": "mira-vell",
+      "scope": { "seriesId": "salt-ledger" },
+      "type": "character",
+      "name": "Mira Vell",
+      "aliases": ["Mira", "Captain Vell", "Vell"],
+      "aiVisibility": "always",
+      "caseSensitive": false,
+      "description": "A guard of the harbour watch in the city of Saltmere."
+    },
+    {
+      "id": "torin-vell",
+      "scope": { "seriesId": "salt-ledger" },
+      "type": "character",
+      "name": "Torin Vell",
+      "aliases": ["Torin", "Vell"],
+      "aiVisibility": "whenDetected",
+      "caseSensitive": false,
+      "description": "Mira's older brother, a dock clerk."
+    },
+    {
+      "id": "miravel-gate",
+      "scope": { "novelId": "tidewater-oath" },
+      "type": "location",
+      "name": "Miravel Gate",
+      "aliases": [],
+      "aiVisibility": "whenDetected",
+      "caseSensitive": false,
+      "description": "The old sea gate on the eastern quay."
+    },
+    {
+      "id": "harbourmaster-secret",
+      "scope": { "novelId": "tidewater-oath" },
+      "type": "lore",
+      "name": "The Harbourmaster's secret",
+      "aliases": ["Harbourmaster"],
+      "aiVisibility": "never",
+      "caseSensitive": false,
+      "description": "HIDDEN-ENTRY-MARKER: the Harbourmaster runs the smuggling ring."
+    },
+    {
+      "id": "salt-ledger-book",
+      "scope": { "seriesId": "salt-ledger" },
+      "type": "item",
+      "name": "The salt ledger",
+      "aliases": ["ledger"],
+      "aiVisibility": "manualOnly",
+      "caseSensitive": false,
+      "description": "A ledger written in salt-ink that only shows under lamplight."
+    },
+    {
+      "id": "smuggling-plot",
+      "scope": { "seriesId": "salt-ledger" },
+      "type": "subplot",
+      "name": "Lantern-less ships",
+      "aliases": [],
+      "aiVisibility": "always",
+      "caseSensitive": false,
+      "description": "Ships that unload at night without lanterns."
+    },
+    {
+      "id": "oriel-hask",
+      "scope": { "novelId": "orchard-of-clocks" },
+      "type": "character",
+      "name": "Oriel Hask",
+      "aliases": ["Oriel"],
+      "aiVisibility": "always",
+      "caseSensitive": false,
+      "description": "Keeper of the clock orchard."
+    },
+    {
+      "id": "gh-mira",
+      "scope": { "novelId": "glass-harbor" },
+      "type": "character",
+      "name": "Mira",
+      "aliases": [],
+      "aiVisibility": "always",
+      "caseSensitive": false,
+      "description": "UNRELATED-NOVEL-MARKER: a glassblower, no relation to Mira Vell."
+    }
+  ],
+  "progressions": [
+    {
+      "id": "p-mira-exile",
+      "entryId": "mira-vell",
+      "anchorSceneId": "to-s05",
+      "operation": "replace",
+      "sequence": 1,
+      "value": "Stripped of rank and exiled to the salt marshes."
+    },
+    {
+      "id": "p-mira-captain",
+      "entryId": "mira-vell",
+      "anchorSceneId": "to-s12",
+      "operation": "replace",
+      "sequence": 1,
+      "value": "Captain of the harbour watch of Saltmere."
+    },
+    {
+      "id": "p-mira-eye",
+      "entryId": "mira-vell",
+      "anchorSceneId": "lt-s02",
+      "operation": "append",
+      "sequence": 1,
+      "value": "LATER-BOOK-MARKER: lost her left eye defending the Lantern Gate."
+    }
+  ],
+  "sceneReferences": [
+    { "sceneId": "to-s10", "entryId": "salt-ledger-book", "provenance": "manual" },
+    { "sceneId": "to-s11", "entryId": "salt-ledger-book", "provenance": "manual" }
+  ],
+  "snippets": [
+    {
+      "id": "sn-style",
+      "scope": { "seriesId": "salt-ledger" },
+      "title": "Series style guide",
+      "archived": false,
+      "body": "Short sentences at sea. Longer ones on land."
+    },
+    {
+      "id": "sn-old-ending",
+      "scope": { "novelId": "tidewater-oath" },
+      "title": "Abandoned ending",
+      "archived": true,
+      "body": "ARCHIVED-SNIPPET-MARKER: Mira leaves Saltmere forever."
+    }
+  ],
+  "expectations": {
+    "storyStateAtScene": [
+      {
+        "entryId": "mira-vell",
+        "sceneId": "to-s04",
+        "description": "A guard of the harbour watch in the city of Saltmere."
+      },
+      {
+        "entryId": "mira-vell",
+        "sceneId": "to-s05",
+        "description": "Stripped of rank and exiled to the salt marshes."
+      },
+      {
+        "entryId": "mira-vell",
+        "sceneId": "to-s11",
+        "description": "Stripped of rank and exiled to the salt marshes."
+      },
+      {
+        "entryId": "mira-vell",
+        "sceneId": "to-s12",
+        "description": "Captain of the harbour watch of Saltmere."
+      },
+      {
+        "entryId": "mira-vell",
+        "sceneId": "lt-s01",
+        "description": "Captain of the harbour watch of Saltmere."
+      },
+      {
+        "entryId": "mira-vell",
+        "sceneId": "lt-s02",
+        "description": "Captain of the harbour watch of Saltmere.\nLATER-BOOK-MARKER: lost her left eye defending the Lantern Gate."
+      }
+    ],
+    "ambiguousAliases": ["Vell"],
+    "markersNeverInSceneLocalContextBefore": [
+      { "marker": "LATER-BOOK-MARKER", "untilSceneId": "lt-s02" },
+      { "marker": "EXCLUDED-SCENE-MARKER", "untilSceneId": null },
+      { "marker": "HIDDEN-ENTRY-MARKER", "untilSceneId": null },
+      { "marker": "ARCHIVED-SNIPPET-MARKER", "untilSceneId": null },
+      { "marker": "UNRELATED-NOVEL-MARKER", "untilSceneId": null }
+    ]
+  }
+}

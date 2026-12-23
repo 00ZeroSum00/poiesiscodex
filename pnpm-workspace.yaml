@@ -1,0 +1,14 @@
+allowBuilds:
+  "@prisma/engines": true
+  prisma: true
+overrides:
+  # GHSA-7589-6fvf-x4pw (ReDoS) in effect <=3.22.0, pinned exactly by @prisma/config 7.10.1.
+  # Same major version; see DECISIONS ADR-026.
+  effect: 3.22.6
+  # GHSA-f763-mv98-7rv9 in mysql2 <=3.24.6, pinned exactly by prisma 7.10.1. Unused here
+  # (PostgreSQL only) and not in the production image; same major version (ADR-141).
+  mysql2: 3.25.0
+ignoredOptionalDependencies:
+  # pdfjs-dist's optional native canvas is only for drawing pages; research PDFs are read for
+  # text only (ADR-123), so the prebuilt binary is not installed.
+  - "@napi-rs/canvas"

@@ -1,0 +1,17 @@
+.git
+node_modules
+.next
+coverage
+test-results
+playwright-report
+data
+backups
+src/generated
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude
+.share-private.txt

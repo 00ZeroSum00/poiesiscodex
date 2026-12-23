@@ -1,0 +1,156 @@
+/*
+ * PoiesisCodex design tokens (docs/DESIGN.md §3). Source of truth for colour; the
+ * token-contrast unit test parses this file, so keep one declaration per line.
+ * Theme is chosen by <html data-theme="light|dark|system">. The palette follows the
+ * owner's logo and icon set (ADR-049): deep indigo night, cyan → violet → magenta light.
+ */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --paper: #f8f7ff;
+  --surface: #f0eefb;
+  --sunken: #e6e3f6;
+  --rule: #d2cdec;
+  /* The edge of a field you type in or tick: at least 3:1 on page and panels. */
+  --control-rule: #8680b0;
+  --scrim: rgb(21 18 46 / 0.45);
+  --mark-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.5l2.5 2.5 4.5-6'/%3E%3C/svg%3E");
+  --mark-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2357537a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --shadow-float: 0 1px 2px rgb(21 18 46 / 0.08), 0 8px 24px -6px rgb(21 18 46 / 0.2);
+  --shadow-dialog: 0 2px 6px rgb(21 18 46 / 0.1), 0 24px 56px -12px rgb(21 18 46 / 0.35);
+  --ink: #15122e;
+  --ink-muted: #57537a;
+  --accent: #6d2ee0;
+  --accent-strong: #5a21c2;
+  --accent-wash: #ece4ff;
+  --ok: #1c7a4c;
+  --warn: #8f5806;
+  --danger: #b2244b;
+  --info: #1f5fb0;
+  --on-accent: #ffffff;
+  /* Primary buttons: a three-stop brand gradient; on-accent text must pass on each stop. */
+  --primary-from: #3a4fd8;
+  --primary-via: #6d2ee0;
+  --primary-to: #a21caf;
+  --brand-edge: linear-gradient(90deg, #22b8d6, #7c4dff 55%, #d63ce6);
+  --brand-text: linear-gradient(90deg, #2c5fd6, #6d2ee0 55%, #a21caf);
+  --glow: 0 1px 2px rgb(21 18 46 / 0.12);
+  /* Story label swatches (DESIGN §3); always shown with the label name. */
+  --label-madder: #b03a2e;
+  --label-ochre: #8f5f00;
+  --label-moss: #4a7527;
+  --label-verdigris: #2b786e;
+  --label-indigo: #3d4f9a;
+  --label-plum: #7d3f78;
+  --label-slate: #56677a;
+  --label-rust: #a04f27;
+  --label-sand: #846b40;
+  --label-graphite: #4a4744;
+  /* Codex types in the graph (P17-06): every pair stays apart for colour-blind readers. */
+  --type-character: #7c44c3;
+  --type-location: #1f5587;
+  --type-item: #864e18;
+  --type-lore: #6b1346;
+  --type-subplot: #31983d;
+  --type-other: #7b808d;
+  --link-together: #a8480a;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0b1028;
+  --surface: #111737;
+  --sunken: #1a2148;
+  --rule: #2b336b;
+  --control-rule: #5a66ad;
+  --scrim: rgb(3 5 16 / 0.68);
+  --mark-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23070b1f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.5l2.5 2.5 4.5-6'/%3E%3C/svg%3E");
+  --mark-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23a8aedb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -6px rgb(0 0 0 / 0.55);
+  --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.4), 0 28px 64px -12px rgb(0 0 0 / 0.75);
+  --ink: #eef0ff;
+  --ink-muted: #a8aedb;
+  --accent: #38d6fb;
+  --accent-strong: #84e6fd;
+  --accent-wash: #15294f;
+  --ok: #52e0a5;
+  --warn: #ffc45e;
+  --danger: #ff7c9f;
+  --info: #93b4ff;
+  --on-accent: #070b1f;
+  --primary-from: #38d6fb;
+  --primary-via: #a07aff;
+  --primary-to: #ee6cf5;
+  --brand-edge: linear-gradient(90deg, #22d3ee, #8b5cf6 55%, #e83cf0);
+  --brand-text: linear-gradient(90deg, #7fe6fd, #c39bff 55%, #f58cf8);
+  --glow: 0 0 0 1px rgb(160 122 255 / 0.35), 0 0 18px rgb(139 92 246 / 0.35);
+  --label-madder: #ff8a7d;
+  --label-ochre: #f0bf5c;
+  --label-moss: #9fd170;
+  --label-verdigris: #6fd6c6;
+  --label-indigo: #9fb0ff;
+  --label-plum: #e19be0;
+  --label-slate: #a9bad0;
+  --label-rust: #f3a679;
+  --label-sand: #dfc99c;
+  --label-graphite: #c0bcc8;
+  /* Codex types in the graph (P17-06): every pair stays apart for colour-blind readers. */
+  --type-character: #855bdc;
+  --type-location: #37a1b8;
+  --type-item: #c8942d;
+  --type-lore: #d13760;
+  --type-subplot: #68e371;
+  --type-other: #d2d7e5;
+  --link-together: #ffb066;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme="system"] {
+    color-scheme: dark;
+    --paper: #0b1028;
+    --surface: #111737;
+    --sunken: #1a2148;
+    --rule: #2b336b;
+    --control-rule: #5a66ad;
+    --scrim: rgb(3 5 16 / 0.68);
+    --mark-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23070b1f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 6.5l2.5 2.5 4.5-6'/%3E%3C/svg%3E");
+    --mark-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23a8aedb' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5l3.5 3.5 3.5-3.5'/%3E%3C/svg%3E");
+    --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -6px rgb(0 0 0 / 0.55);
+    --shadow-dialog: 0 2px 6px rgb(0 0 0 / 0.4), 0 28px 64px -12px rgb(0 0 0 / 0.75);
+    --ink: #eef0ff;
+    --ink-muted: #a8aedb;
+    --accent: #38d6fb;
+    --accent-strong: #84e6fd;
+    --accent-wash: #15294f;
+    --ok: #52e0a5;
+    --warn: #ffc45e;
+    --danger: #ff7c9f;
+    --info: #93b4ff;
+    --on-accent: #070b1f;
+    --primary-from: #38d6fb;
+    --primary-via: #a07aff;
+    --primary-to: #ee6cf5;
+    --brand-edge: linear-gradient(90deg, #22d3ee, #8b5cf6 55%, #e83cf0);
+    --brand-text: linear-gradient(90deg, #7fe6fd, #c39bff 55%, #f58cf8);
+    --glow: 0 0 0 1px rgb(160 122 255 / 0.35), 0 0 18px rgb(139 92 246 / 0.35);
+    --label-madder: #ff8a7d;
+    --label-ochre: #f0bf5c;
+    --label-moss: #9fd170;
+    --label-verdigris: #6fd6c6;
+    --label-indigo: #9fb0ff;
+    --label-plum: #e19be0;
+    --label-slate: #a9bad0;
+    --label-rust: #f3a679;
+    --label-sand: #dfc99c;
+    --label-graphite: #c0bcc8;
+    /* Codex types in the graph (P17-06): every pair stays apart for colour-blind readers. */
+    --type-character: #855bdc;
+    --type-location: #37a1b8;
+    --type-item: #c8942d;
+    --type-lore: #d13760;
+    --type-subplot: #68e371;
+    --type-other: #d2d7e5;
+    --link-together: #ffb066;
+  }
+}

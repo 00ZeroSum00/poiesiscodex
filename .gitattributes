@@ -1,0 +1,22 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.docx binary
+*.png binary
+*.jpg binary
+*.woff2 binary
+*.webp binary
+
+# Left out of `pnpm share:copy` (and `git archive`): how the project was planned, checked and
+# run on its owner's computer, and reference documents that aren't ours to pass on (ADR-153).
+/CLAUDE.md export-ignore
+/START_HERE.md export-ignore
+/docs/reference export-ignore
+/docs/MASTER_BUILD_PLAN.md export-ignore
+/docs/REQUIREMENTS.md export-ignore
+/docs/TRACEABILITY.md export-ignore
+/docs/DECISIONS.md export-ignore
+/docs/PROGRESS.md export-ignore
+/docs/TEST_REPORT.md export-ignore
+/docs/ENVIRONMENT.md export-ignore
+/scripts/traceability.ts export-ignore
+/tests/unit/traceability.test.ts export-ignore

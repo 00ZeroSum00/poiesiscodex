@@ -1,0 +1,26 @@
+# Development services for PoiesisCodex (used from Phase 1 onward).
+#   Start: docker compose -f compose.dev.yaml up -d
+#   Stop:  docker compose -f compose.dev.yaml stop
+# The database port is bound to 127.0.0.1 only. Removing the volume deletes the dev database.
+name: poiesiscodex-dev
+
+services:
+  db:
+    image: postgres:18.7-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?run pnpm setup:env first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run pnpm setup:env first}
+      POSTGRES_DB: ${POSTGRES_DB:?run pnpm setup:env first}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

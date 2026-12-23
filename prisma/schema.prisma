@@ -1,0 +1,2104 @@
+// PoiesisCodex database schema.
+// Phase 1 baseline: accounts, sessions, preferences, workspace, membership, audit, jobs.
+// Phase 2: series, novels, assets (covers), idempotency records, layout preferences.
+// Story tables arrive in later phases, one migration per vertical slice (ARCHITECTURE §6).
+// Hand-written SQL in migrations adds CHECK constraints, triggers and partial indexes that
+// Prisma cannot express; each is commented in the migration file.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  owner
+  member
+}
+
+enum ThemePreference {
+  system
+  light
+  dark
+}
+
+enum MembershipRole {
+  owner
+  editor
+  viewer
+}
+
+enum NovelStatus {
+  idea
+  planning
+  drafting
+  revising
+  finished
+  on_hold
+}
+
+enum NarrativePov {
+  first
+  second
+  third_limited
+  third_omniscient
+  multiple
+}
+
+enum NarrativeTense {
+  past
+  present
+  mixed
+}
+
+enum AssetKind {
+  cover
+  codex_thumbnail
+  /// The original file of an import, kept as uploaded (ADR-109); never shown as an image.
+  import_source
+  /// An image or map in the asset library (ADR-122).
+  library_image
+  /// A research document as uploaded (ADR-123); only ever served as a download.
+  research_source
+}
+
+/// staged: files being written; ready: usable; orphaned: no longer referenced, files are
+/// removed by the cleanup job after a grace period.
+enum AssetStatus {
+  staged
+  ready
+  orphaned
+}
+
+/// Where a scene is in the writing process (shown on cards; filterable).
+enum SceneStatus {
+  planned
+  drafted
+  revised
+  final
+}
+
+/// Scene label colours: the story label palette in DESIGN.md §3 (ADR-045). Always shown
+/// with the label's name.
+enum LabelColor {
+  slate
+  madder
+  ochre
+  moss
+  verdigris
+  indigo
+  plum
+  rust
+  sand
+  graphite
+}
+
+/// Why a revision was taken (ADR-051).
+enum RevisionReason {
+  checkpoint
+  periodic
+  before_restore
+  before_split
+  before_destructive
+  quarantine
+  before_ai
+  /// The text as it came from an import (ADR-109).
+  imported
+}
+
+enum JobState {
+  queued
+  running
+  succeeded
+  failed
+  cancelled
+}
+
+// ---------------------------------------------------------------------------
+// Better Auth tables (field names follow Better Auth 1.7 core schema).
+// IDs are UUIDv7 strings generated in the app (ADR-011).
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String   @id @db.Uuid
+  name          String
+  email         String   @unique @db.Citext
+  emailVerified Boolean  @default(false)
+  image         String?
+  role          UserRole @default(member)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  sessions        Session[]
+  accounts        Account[]
+  preference      UserPreference?
+  memberships     Membership[]
+  ownedWorkspaces Workspace[]
+  generationRuns  GenerationRun[]
+  promptVersions  PromptVersion[]
+  pdfExports      PdfExport[]
+  storyChecks     StoryCheck[]
+  chatThreads     ChatThread[]
+}
+
+model Session {
+  id        String   @id @db.Uuid
+  expiresAt DateTime @db.Timestamptz(3)
+  token     String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  ipAddress String?
+  userAgent String?
+  userId    String   @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id @db.Uuid
+  accountId             String
+  providerId            String
+  userId                String    @db.Uuid
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime? @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime? @db.Timestamptz(3)
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id @db.Uuid
+  identifier String
+  value      String
+  expiresAt  DateTime @db.Timestamptz(3)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([identifier])
+}
+
+/// Better Auth per-IP request rate limits (storage: "database").
+model RateLimit {
+  id          String @id @db.Uuid
+  key         String @unique
+  count       Int
+  lastRequest BigInt
+}
+
+// ---------------------------------------------------------------------------
+// PoiesisCodex tables
+// ---------------------------------------------------------------------------
+
+/// One-time owner bootstrap tokens. Only the SHA-256 hash is stored; the token itself is
+/// printed once to the owner's terminal by `pnpm owner:setup-token`.
+model OwnerSetupToken {
+  id        String    @id @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime  @db.Timestamptz(3)
+  usedAt    DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+}
+
+enum BackupRunStatus {
+  running
+  succeeded
+  failed
+}
+
+/// One backup attempt (P16-03, ADR-134), shown to the owner in Settings → System. Written by
+/// the backup scripts, not by the app. Times, sizes, counts and a problem code only: never a
+/// path or error text. Not tied to a workspace: it describes the whole server.
+model BackupRun {
+  id             String          @id @db.Uuid
+  /// "production" (the stack's backup service) or "development" (`pnpm backup`).
+  source         String
+  status         BackupRunStatus @default(running)
+  startedAt      DateTime        @default(now()) @db.Timestamptz(3)
+  finishedAt     DateTime?       @db.Timestamptz(3)
+  appVersion     String
+  /// Folder name of the finished backup (poiesiscodex-<UTC time>), never its path.
+  name           String?
+  bytes          BigInt?
+  files          Int?
+  /// Old backups removed by retention in this run.
+  removed        Int?
+  /// Free and total space where backups are written, measured after the run.
+  destFreeBytes  BigInt?
+  destTotalBytes BigInt?
+  /// A code from scripts/lib/backup-format.ts (BACKUP_PROBLEMS); null when all went well.
+  problem        String?
+
+  @@index([startedAt(sort: Desc)])
+}
+
+/// Per-account sign-in failure tracking for lockout backoff (FND-008). The key is a SHA-256
+/// hash of the normalised email, so attempted addresses are not stored in clear text.
+model LoginThrottle {
+  key           String    @id
+  failures      Int       @default(0)
+  lockedUntil   DateTime? @db.Timestamptz(3)
+  lastFailureAt DateTime? @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+}
+
+model UserPreference {
+  userId    String          @id @db.Uuid
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme     ThemePreference @default(dark)
+  /// Editor preferences, validated by the shared Zod schema before every write.
+  editor    Json            @default("{}")
+  /// Library view and project-shell layout (sidebar width/collapsed), Zod-validated.
+  layout    Json            @default("{}")
+  version   Int             @default(1)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(3)
+}
+
+model Workspace {
+  id                    String   @id @db.Uuid
+  name                  String
+  ownerId               String   @db.Uuid
+  owner                 User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  /// Phase 11 (ADR-111): remove automatic revisions older than this many days (30, 90 or
+  /// 365); null keeps everything. Checkpoints, labelled and safety revisions are always kept.
+  revisionRetentionDays Int?
+  /// Phase 13 (ADR-124): stored files of the asset and research libraries may not pass this
+  /// many bytes (10 GB by default; the owner may change it).
+  storageQuotaBytes     BigInt   @default(10737418240)
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime @updatedAt @db.Timestamptz(3)
+
+  memberships     Membership[]
+  jobs            Job[]
+  series          Series[]
+  novels          Novel[]
+  assets          Asset[]
+  acts            Act[]
+  chapters        Chapter[]
+  scenes          Scene[]
+  sceneLabels     SceneLabel[]
+  templates       OutlineTemplate[]
+  codexEntries    CodexEntry[]
+  codexTags       CodexTag[]
+  codexFields     CodexFieldDefinition[]
+  storyCalendars  StoryCalendar[]
+  storyEvents     StoryEvent[]
+  snippets        Snippet[]
+  aiConnections   ModelConnection[]
+  aiModels        ModelDefinition[]
+  aiCollections   ModelCollection[]
+  generationRuns  GenerationRun[]
+  prompts         Prompt[]
+  promptDefaults  PromptDefault[]
+  personaModels   PersonaModel[]
+  chatThreads     ChatThread[]
+  imports         ImportRecord[]
+  libraryAssets   LibraryAsset[]
+  assetLinks      AssetLink[]
+  storyEventLinks StoryEventLink[]
+  mapLayers       MapLayer[]
+  mapFeatures     MapFeature[]
+  mapFeatureLinks MapFeatureLink[]
+  researchDocs    ResearchDocument[]
+  researchParts   ResearchPassage[]
+  researchLinks   ResearchLink[]
+  meaningIndex    MeaningIndex?
+}
+
+/// Search by meaning for a workspace (P19-04, ADR-150): the one embedding model that every
+/// passage and every question is measured with, and how the background indexing is doing.
+model MeaningIndex {
+  workspaceId   String    @id @db.Uuid
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Not a relation: the index stays readable when the model is removed.
+  modelId       String    @db.Uuid
+  modelName     String
+  /// Why indexing waits for the author: by_you or interrupted. Null: it runs by itself.
+  paused        String?
+  /// The last failure, and when to try again.
+  problem       String?
+  retryAt       DateTime? @db.Timestamptz(3)
+  /// Sources in a row the model failed on.
+  failures      Int       @default(0)
+  /// Set while the model works, so a computer that shut down under load is noticed.
+  workingSince  DateTime? @db.Timestamptz(3)
+  interruptions Int       @default(0)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+
+  novels  MeaningNovel[]
+  sources PassageIndex[]
+}
+
+/// A novel for which search by meaning is switched on.
+model MeaningNovel {
+  novelId     String       @id @db.Uuid
+  novel       Novel        @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  workspaceId String       @db.Uuid
+  index       MeaningIndex @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  /// When everything had been indexed once; story checks use the index from then on.
+  readyAt     DateTime?    @db.Timestamptz(3)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([novelId, workspaceId])
+  @@index([workspaceId])
+}
+
+/// The passages of one scene, Codex entry or musing as vectors. Holds no text: a passage is
+/// recognised by its hash, so one that was changed or removed since can't be shown.
+model PassageIndex {
+  id          String       @id @db.Uuid
+  workspaceId String       @db.Uuid
+  index       MeaningIndex @relation(fields: [workspaceId], references: [workspaceId], onDelete: Cascade)
+  /// Exactly one of the three.
+  sceneId     String?      @unique @db.Uuid
+  scene       Scene?       @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  entryId     String?      @unique @db.Uuid
+  entry       CodexEntry?  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  snippetId   String?      @unique @db.Uuid
+  snippet     Snippet?     @relation(fields: [snippetId], references: [id], onDelete: Cascade)
+  /// The versions of the source this was made from.
+  stamp       String
+  /// The model could not read this version of the source.
+  failed      Boolean      @default(false)
+  hashes      String[]
+  /// One byte per dimension, passages one after another in the order of the hashes.
+  vectors     Bytes
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([workspaceId])
+}
+
+model Membership {
+  id          String         @id @db.Uuid
+  workspaceId String         @db.Uuid
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String         @db.Uuid
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        MembershipRole
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+/// Security-relevant events. Rows are immutable (UPDATE rejected by trigger). Metadata never
+/// contains manuscript content or secrets (enforced by the audit writer).
+model AuditEvent {
+  id         String   @id @db.Uuid
+  /// No foreign key: audit rows are immutable and must outlive the user they mention.
+  actorId    String?  @db.Uuid
+  action     String
+  objectType String?
+  objectId   String?
+  requestId  String?
+  metadata   Json     @default("{}")
+  at         DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([at])
+  @@index([actorId, at])
+}
+
+/// Durable background jobs (runner arrives in Phase 2; ADR-010).
+model Job {
+  id             String     @id @db.Uuid
+  type           String
+  workspaceId    String?    @db.Uuid
+  workspace      Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  scope          Json       @default("{}")
+  state          JobState   @default(queued)
+  progress       Int        @default(0)
+  idempotencyKey String?    @unique
+  attempts       Int        @default(0)
+  maxAttempts    Int        @default(3)
+  runAfter       DateTime   @default(now()) @db.Timestamptz(3)
+  lockedBy       String?
+  lockedAt       DateTime?  @db.Timestamptz(3)
+  error          String?
+  result         Json?
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @updatedAt @db.Timestamptz(3)
+  finishedAt     DateTime?  @db.Timestamptz(3)
+
+  @@index([state, runAfter])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2: library. Every row carries workspaceId; links between rows use composite
+// (id, workspaceId) foreign keys so a novel can never point at another workspace's series
+// or asset, whatever the application code does. Ranks are fractional-index keys compared
+// byte-wise (COLLATE "C", set in the migration; ADR-009).
+// ---------------------------------------------------------------------------
+
+model Series {
+  id           String    @id @db.Uuid
+  workspaceId  String    @db.Uuid
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  title        String
+  description  String    @default("")
+  coverAssetId String?   @db.Uuid
+  cover        Asset?    @relation("SeriesCover", fields: [coverAssetId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  libraryRank  String
+  version      Int       @default(1)
+  archivedAt   DateTime? @db.Timestamptz(3)
+  /// In the trash. Purged only by an explicit owner action.
+  deletedAt    DateTime? @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(3)
+
+  /// Raised whenever matching rules of this series' entries change (ADR-061).
+  codexRulesVersion Int @default(0)
+
+  novels         Novel[]
+  codexEntries   CodexEntry[]
+  codexFields    CodexFieldDefinition[]
+  storyCalendars StoryCalendar[]
+  storyEvents    StoryEvent[]
+  snippets       Snippet[]
+  prompts        Prompt[]
+  promptDefaults PromptDefault[]
+  libraryAssets  LibraryAsset[]
+  researchDocs   ResearchDocument[]
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, libraryRank])
+}
+
+model Novel {
+  id             String          @id @db.Uuid
+  workspaceId    String          @db.Uuid
+  workspace      Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  seriesId       String?         @db.Uuid
+  series         Series?         @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  /// Position within the series (set exactly when seriesId is set).
+  seriesRank     String?
+  /// Book number shown for this novel in its series (P17-02, ADR-137): optional, 0–9999.99,
+  /// unique within the series; a label only, the reading order is seriesRank.
+  seriesNumber   Decimal?        @db.Decimal(6, 2)
+  title          String
+  subtitle       String          @default("")
+  authorName     String          @default("")
+  penName        String          @default("")
+  description    String          @default("")
+  coverAssetId   String?         @db.Uuid
+  cover          Asset?          @relation("NovelCover", fields: [coverAssetId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  status         NovelStatus     @default(planning)
+  defaultPov     NarrativePov?
+  defaultTense   NarrativeTense?
+  /// BCP 47 language tag; drives word counting and spelling (OD-10).
+  language       String          @default("en")
+  /// Export dialog defaults (LIB-014): { format, beats, excluded, acts, subtitles, summaries }.
+  exportDefaults Json            @default("{}")
+  /// List names found in the author's Workshop chats on Codex entries (WSH-009, ADR-144).
+  chatMentions   Boolean         @default(false)
+  libraryRank    String
+  version        Int             @default(1)
+  archivedAt     DateTime?       @db.Timestamptz(3)
+  deletedAt      DateTime?       @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @db.Timestamptz(3)
+
+  acts               Act[]
+  chapters           Chapter[]
+  scenes             Scene[]
+  sceneLabels        SceneLabel[]
+  sceneContents      SceneContent[]
+  sceneRevisions     SceneRevision[]
+  sceneDetailChanges SceneDetailChange[]
+  /// Raised whenever matching rules of this novel's entries change (ADR-061).
+  codexRulesVersion  Int                    @default(0)
+  codexEntries       CodexEntry[]
+  meaning            MeaningNovel?
+  codexFields        CodexFieldDefinition[]
+  storyCalendars     StoryCalendar[]
+  storyEvents        StoryEvent[]
+  snippets           Snippet[]
+  prompts            Prompt[]
+  promptDefaults     PromptDefault[]
+  chatThreads        ChatThread[]
+  imports            ImportRecord[]
+  libraryAssets      LibraryAsset[]
+  researchDocs       ResearchDocument[]
+  graphPlaces        GraphPlace[]
+  pdfExports         PdfExport[]
+  storyChecks        StoryCheck[]
+  storyFindings      StoryFinding[]
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, libraryRank])
+  @@unique([seriesId, seriesRank])
+  @@unique([seriesId, seriesNumber])
+  @@index([seriesId])
+}
+
+/// Uploaded files. Stored under ASSET_ROOT by UUID storage key, never by a client-supplied
+/// name or path (FND-021).
+model Asset {
+  id           String      @id @db.Uuid
+  workspaceId  String      @db.Uuid
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  kind         AssetKind
+  status       AssetStatus @default(staged)
+  storageKey   String      @unique @db.Uuid
+  /// Display only (sanitized); never used to build a path.
+  originalName String
+  /// MIME type of the stored original, from signature sniffing (not the client's claim).
+  mime         String
+  bytes        Int
+  sha256       String
+  width        Int
+  height       Int
+  altText      String      @default("")
+  /// Crop rectangle in original pixels used for the derived variants.
+  crop         Json?
+  /// Derived files: { cover: {width, height, bytes}, thumb: {...} }.
+  variants     Json        @default("{}")
+  /// Bytes on disk for this asset, all files together (ADR-124 storage limit).
+  storedBytes  Int         @default(0)
+  createdById  String?     @db.Uuid
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+  orphanedAt   DateTime?   @db.Timestamptz(3)
+
+  seriesCovers    Series[]          @relation("SeriesCover")
+  novelCovers     Novel[]           @relation("NovelCover")
+  codexThumbnails CodexEntry[]      @relation("CodexThumbnail")
+  importRecord    ImportRecord?
+  libraryAsset    LibraryAsset?
+  researchDoc     ResearchDocument?
+
+  @@unique([id, workspaceId])
+  @@index([status, orphanedAt])
+}
+
+/// Replays the first response for a repeated Idempotency-Key (MP§7), e.g. a double-clicked
+/// "Create". Records expire after 24 hours (cleanup job).
+model IdempotencyRecord {
+  id          String   @id @db.Uuid
+  userId      String   @db.Uuid
+  key         String
+  route       String
+  requestHash String
+  status      Int
+  body        Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([userId, key])
+  @@index([createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: story structure (ADR-042, ADR-043). Every node carries workspaceId and novelId.
+// (novelId, workspaceId) points at the novel; (parentId, novelId) points at the parent, so
+// a chapter can never sit under another novel's act, whatever the application does.
+// Ranks are fractional-index keys, unique per parent, compared byte-wise (COLLATE "C").
+// Archived nodes keep their rank so a restore puts them back where they were.
+// ---------------------------------------------------------------------------
+
+model Act {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String    @db.Uuid
+  novel       Novel     @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  rank        String
+  title       String    @default("")
+  summary     String    @default("")
+  version     Int       @default(1)
+  archivedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  chapters Chapter[]
+
+  @@unique([id, novelId])
+  @@unique([novelId, rank])
+}
+
+model Chapter {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String    @db.Uuid
+  novel       Novel     @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  actId       String    @db.Uuid
+  act         Act       @relation(fields: [actId, novelId], references: [id, novelId], onDelete: Restrict)
+  rank        String
+  title       String    @default("")
+  subtitle    String    @default("")
+  summary     String    @default("")
+  version     Int       @default(1)
+  archivedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  scenes Scene[]
+
+  @@unique([id, novelId])
+  @@unique([actId, rank])
+  @@index([novelId])
+}
+
+model Scene {
+  id           String      @id @db.Uuid
+  workspaceId  String      @db.Uuid
+  workspace    Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId      String      @db.Uuid
+  novel        Novel       @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  chapterId    String      @db.Uuid
+  chapter      Chapter     @relation(fields: [chapterId, novelId], references: [id, novelId], onDelete: Restrict)
+  rank         String
+  title        String      @default("")
+  subtitle     String      @default("")
+  summary      String      @default("")
+  status       SceneStatus @default(planned)
+  /// Free text until the Codex exists (ADR-044); Phase 5 adds povEntryId.
+  povCharacter String      @default("")
+  /// A character visible from the novel (ADR-062); povCharacter stays as a fallback.
+  povEntryId   String?     @db.Uuid
+  povEntry     CodexEntry? @relation("ScenePov", fields: [povEntryId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  /// Never sent to AI when set (PLN-016); export is a separate setting.
+  aiExcluded   Boolean     @default(false)
+  version      Int         @default(1)
+  archivedAt   DateTime?   @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(3)
+
+  labels          SceneLabelLink[]
+  content         SceneContent?
+  revisions       SceneRevision[]
+  detailChanges   SceneDetailChange[]
+  references      SceneReference[]
+  progressions    CodexProgression[]
+  assetLinks      AssetLink[]
+  storyEventLinks StoryEventLink[]
+  mapFeatureLinks MapFeatureLink[]
+  researchLinks   ResearchLink[]
+  checkScenes     StoryCheckScene[]
+  passages        PassageIndex?
+  findings        StoryFinding[]      @relation("FindingScene")
+  sourceFindings  StoryFinding[]      @relation("FindingSourceScene")
+
+  @@unique([id, novelId])
+  @@unique([chapterId, rank])
+  @@index([novelId])
+}
+
+model SceneLabel {
+  id          String     @id @db.Uuid
+  workspaceId String     @db.Uuid
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String     @db.Uuid
+  novel       Novel      @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  name        String
+  color       LabelColor @default(slate)
+  rank        String
+  version     Int        @default(1)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  scenes SceneLabelLink[]
+
+  @@unique([id, novelId])
+  @@unique([novelId, rank])
+}
+
+/// A label on a scene. Both sides must be in the same novel (composite keys).
+model SceneLabelLink {
+  sceneId   String     @db.Uuid
+  labelId   String     @db.Uuid
+  novelId   String     @db.Uuid
+  scene     Scene      @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  label     SceneLabel @relation(fields: [labelId, novelId], references: [id, novelId], onDelete: Cascade)
+  createdAt DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@id([sceneId, labelId])
+  @@index([labelId])
+}
+
+/// A user's own outline template (ADR-046). Built-in templates live in code.
+model OutlineTemplate {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name        String
+  description String    @default("")
+  /// { acts: [{ title, summary, chapters: [{ title, summary, scenes: [{ title, summary }] }] }] }
+  body        Json
+  /// Optional novel setup (ADR-117): { labels, fields, novel }; null for outline-only templates.
+  setup       Json?
+  version     Int       @default(1)
+  createdById String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 4: manuscript (ADR-050, ADR-051). Prose is ProseMirror JSON with a schema version,
+// stored apart from the scene's metadata so the two have independent versions. Revisions
+// are immutable (UPDATE refused by a trigger in the migration).
+// ---------------------------------------------------------------------------
+
+/// The current prose of a scene. No row means the scene has never been written (version 0).
+model SceneContent {
+  sceneId       String   @id @db.Uuid
+  workspaceId   String   @db.Uuid
+  novelId       String   @db.Uuid
+  scene         Scene    @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Restrict)
+  novel         Novel    @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  doc           Json
+  schemaVersion Int      @default(1)
+  version       Int      @default(1)
+  /// Prose word count (ADR-054), stored on every save.
+  wordCount     Int      @default(0)
+  /// Lower-cased plain text for search (ADR-073); null until the backfill has reached it.
+  searchText    String?
+  /// The tab that made the last save and a hash of what it sent, so a retried save is
+  /// recognised instead of being reported as a conflict (ADR-050).
+  lastClientId  String?
+  lastHash      String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([sceneId, novelId])
+  @@index([novelId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "SceneContent_searchText_trgm_idx")
+}
+
+/// Why a scene's details changed (ADR-114).
+enum SceneDetailReason {
+  changed
+  restored
+}
+
+/// One change to a scene's details: the fields that changed, with the values before and
+/// after (ADR-114, PLN-015). Immutable; written in the same transaction as the change.
+model SceneDetailChange {
+  id             String            @id @db.Uuid
+  workspaceId    String            @db.Uuid
+  novelId        String            @db.Uuid
+  sceneId        String            @db.Uuid
+  scene          Scene             @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Restrict)
+  novel          Novel             @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  /// { field: { from, to } } for title, subtitle, summary, status, povCharacter, povEntryId,
+  /// aiExcluded and labelIds.
+  changes        Json
+  /// The scene version after the change.
+  sceneVersion   Int
+  reason         SceneDetailReason
+  /// Restores only: the change that was undone.
+  restoredFromId String?           @db.Uuid
+  createdById    String?           @db.Uuid
+  createdAt      DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([sceneId, createdAt])
+  @@index([novelId])
+}
+
+model SceneRevision {
+  id             String         @id @db.Uuid
+  workspaceId    String         @db.Uuid
+  novelId        String         @db.Uuid
+  sceneId        String         @db.Uuid
+  scene          Scene          @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Restrict)
+  novel          Novel          @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  doc            Json
+  schemaVersion  Int
+  /// The content version this revision captured (0 if the scene had no prose yet).
+  contentVersion Int
+  wordCount      Int
+  reason         RevisionReason
+  label          String         @default("")
+  createdById    String?        @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([sceneId, createdAt])
+  @@index([novelId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5: Codex and snippets (ADR-057…067). Entries and snippets belong to exactly one
+// novel or one series (CHECK in the migration); a series entry is one row seen by every
+// member novel. Revisions are immutable (same trigger as scene revisions).
+// ---------------------------------------------------------------------------
+
+enum CodexType {
+  character
+  location
+  item
+  lore
+  subplot
+  other
+}
+
+/// When an entry may be given to AI (ADR-065; enforced from Phase 8).
+enum CodexVisibility {
+  always
+  detected
+  manual
+  never
+}
+
+enum SnippetVisibility {
+  always
+  manual
+  never
+}
+
+enum CodexFieldKind {
+  text
+  rich_text
+  choice
+  entry_ref
+}
+
+enum ProgressionOperation {
+  append
+  replace
+  field
+}
+
+/// Where a mention was found (ADR-060). Chat joins in Phase 9.
+enum MentionSourceType {
+  scene
+  summary
+  snippet
+  entry
+}
+
+enum MentionSourceState {
+  pending
+  ready
+  failed
+}
+
+enum ReferenceProvenance {
+  manual
+  extraction
+  ai_accepted
+}
+
+model CodexEntry {
+  id               String              @id @db.Uuid
+  workspaceId      String              @db.Uuid
+  workspace        Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId          String?             @db.Uuid
+  novel            Novel?              @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId         String?             @db.Uuid
+  series           Series?             @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  type             CodexType
+  /// User-defined group within the Codex, e.g. "Royal guard" (free text, optional).
+  category         String              @default("")
+  name             String
+  /// Note-schema ProseMirror JSON (ADR-057).
+  description      Json
+  research         Json
+  /// [{ label, url }] with http/https URLs only.
+  links            Json                @default("[]")
+  color            LabelColor?
+  thumbnailAssetId String?             @db.Uuid
+  thumbnail        Asset?              @relation("CodexThumbnail", fields: [thumbnailAssetId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  aiVisibility     CodexVisibility     @default(detected)
+  trackingEnabled  Boolean             @default(true)
+  caseSensitive    Boolean             @default(false)
+  pluralize        Boolean             @default(true)
+  trackIn          MentionSourceType[] @default([scene, summary, snippet, entry])
+  /// Lower-case name, aliases, category and description text, for search.
+  searchText       String              @default("")
+  wordCount        Int                 @default(0)
+  version          Int                 @default(1)
+  archivedAt       DateTime?           @db.Timestamptz(3)
+  deletedAt        DateTime?           @db.Timestamptz(3)
+  createdAt        DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
+
+  aliases         CodexAlias[]
+  tags            CodexEntryTag[]
+  fieldValues     CodexFieldValue[]
+  outgoing        CodexRelation[]      @relation("RelationSource")
+  incoming        CodexRelation[]      @relation("RelationTarget")
+  references      SceneReference[]
+  povScenes       Scene[]              @relation("ScenePov")
+  progressions    CodexProgression[]
+  revisions       CodexEntryRevision[]
+  mentions        Mention[]
+  assetLinks      AssetLink[]
+  storyEventLinks StoryEventLink[]
+  mapFeatureLinks MapFeatureLink[]
+  researchLinks   ResearchLink[]
+  graphPlaces     GraphPlace[]
+  findings        StoryFinding[]
+  passages        PassageIndex?
+
+  @@unique([id, workspaceId])
+  @@index([novelId])
+  @@index([seriesId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "CodexEntry_searchText_trgm_idx")
+}
+
+model CodexAlias {
+  id          String     @id @db.Uuid
+  workspaceId String     @db.Uuid
+  entryId     String     @db.Uuid
+  entry       CodexEntry @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  value       String
+  /// NFC, case-folded, single-spaced form used for matching and duplicate checks.
+  normalized  String
+  /// An exclusion phrase suppresses matches inside it (CDX-008).
+  isExclusion Boolean    @default(false)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@unique([entryId, normalized, isExclusion])
+  @@index([normalized])
+}
+
+/// Workspace-wide tags (ADR-057).
+model CodexTag {
+  id          String          @id @db.Uuid
+  workspaceId String          @db.Uuid
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  name        String
+  color       LabelColor      @default(slate)
+  /// Optimistic concurrency for rename and delete (ADR-119, FND-019).
+  version     Int             @default(1)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+  entries     CodexEntryTag[]
+
+  @@unique([id, workspaceId])
+}
+
+model CodexEntryTag {
+  entryId     String     @db.Uuid
+  tagId       String     @db.Uuid
+  workspaceId String     @db.Uuid
+  entry       CodexEntry @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  tag         CodexTag   @relation(fields: [tagId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@id([entryId, tagId])
+  @@index([tagId])
+}
+
+/// A custom field for entries of one novel or one series (ADR-058).
+model CodexFieldDefinition {
+  id          String         @id @db.Uuid
+  workspaceId String         @db.Uuid
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String?        @db.Uuid
+  novel       Novel?         @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId    String?        @db.Uuid
+  series      Series?        @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  label       String
+  kind        CodexFieldKind
+  /// For `choice`: [{ id, label, color }].
+  options     Json           @default("[]")
+  /// Entry types the field is shown for; empty means all.
+  appliesTo   CodexType[]    @default([])
+  aiVisible   Boolean        @default(true)
+  rank        String
+  version     Int            @default(1)
+  archivedAt  DateTime?      @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  values       CodexFieldValue[]
+  progressions CodexProgression[]
+
+  @@unique([id, workspaceId])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+model CodexFieldValue {
+  entryId     String               @db.Uuid
+  fieldId     String               @db.Uuid
+  workspaceId String               @db.Uuid
+  entry       CodexEntry           @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  field       CodexFieldDefinition @relation(fields: [fieldId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Shape depends on the field kind; validated by the service.
+  value       Json
+  updatedAt   DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@id([entryId, fieldId])
+  @@index([fieldId])
+}
+
+enum FamilyRole {
+  none
+  parent_biological
+  /// Adoptive, magical, legal… (and step, before parent_step existed): not checked.
+  parent_other
+  partner
+  // P17-03 (ADR-138). One way, from the elder (source) to the younger (target):
+  parent_step
+  grandparent
+  aunt_uncle
+  // Mutual:
+  engaged
+  married
+  divorced
+  sibling
+  half_sibling
+  step_sibling
+  cousin
+}
+
+/// The words shown for one side of a family link (ADR-138): son/daughter/child …
+enum FamilyWord {
+  neutral
+  masculine
+  feminine
+}
+
+model CodexRelation {
+  id          String     @id @db.Uuid
+  workspaceId String     @db.Uuid
+  sourceId    String     @db.Uuid
+  targetId    String     @db.Uuid
+  source      CodexEntry @relation("RelationSource", fields: [sourceId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  target      CodexEntry @relation("RelationTarget", fields: [targetId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// Free text, e.g. "sister of", "member of".
+  kind        String     @default("")
+  directional Boolean    @default(true)
+  /// Family role (ADR-130, ADR-138): parent, grandparent and aunt/uncle links point from the
+  /// elder (source) to the younger (target) and are one way; partner, sibling and cousin links
+  /// are mutual. At most one family link per pair of entries.
+  family      FamilyRole @default(none)
+  /// Words for each side of a family link (ADR-138); neutral when not family.
+  sourceWord  FamilyWord @default(neutral)
+  targetWord  FamilyWord @default(neutral)
+  notes       String     @default("")
+  version     Int        @default(1)
+  createdAt   DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@unique([sourceId, targetId, kind])
+  @@index([targetId])
+}
+
+/// Where the author put an entry in a novel's graph (P18-03, ADR-143). Only entries placed by
+/// hand have a row. Layout units; a picture's arrangement, never story data or AI context.
+model GraphPlace {
+  novelId     String     @db.Uuid
+  entryId     String     @db.Uuid
+  workspaceId String     @db.Uuid
+  novel       Novel      @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entry       CodexEntry @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  x           Float
+  y           Float
+  version     Int        @default(1)
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@id([novelId, entryId])
+  @@index([entryId])
+}
+
+/// A PDF being made or ready to download (ADR-146). Holds the file itself for a day, then the
+/// row is removed. Belongs to the person who asked; never part of a bundle.
+model PdfExport {
+  id            String   @id @db.Uuid
+  workspaceId   String   @db.Uuid
+  novelId       String   @db.Uuid
+  novel         Novel    @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  requestedById String   @db.Uuid
+  requestedBy   User     @relation(fields: [requestedById], references: [id], onDelete: Cascade)
+  /// The export query it was asked with (exportQuerySchema).
+  request       Json
+  /// waiting, working, ready or failed
+  state         String   @default("waiting")
+  progress      Int      @default(0)
+  fileName      String   @default("")
+  pages         Int?
+  bytes         Int?
+  /// Letters the fonts have no shape for, joined.
+  missing       String   @default("")
+  data          Bytes?
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime @db.Timestamptz(3)
+
+  @@index([novelId, requestedById])
+  @@index([requestedById])
+  @@index([expiresAt])
+}
+
+/// A story check (P19-02, ADR-148): chosen scenes compared with the Codex and earlier scenes by
+/// a local model. It only reports. Runs as the person who started it; never in a bundle.
+model StoryCheck {
+  id            String    @id @db.Uuid
+  workspaceId   String    @db.Uuid
+  novelId       String    @db.Uuid
+  novel         Novel     @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  startedById   String    @db.Uuid
+  startedBy     User      @relation(fields: [startedById], references: [id], onDelete: Cascade)
+  /// Not a relation: the check stays readable when the model is removed.
+  modelId       String    @db.Uuid
+  modelName     String
+  /// running, paused or finished
+  state         String    @default("running")
+  /// Why it is paused (PauseReason).
+  reason        String?
+  detail        String?
+  thinking      Boolean   @default(false)
+  /// Rest between requests, so the computer can cool down.
+  gentle        Boolean   @default(true)
+  /// Times the app stopped while it ran, since the author last started it: after the second it
+  /// waits for the author, so a computer that shuts down under load doesn't do so in a loop.
+  interruptions Int       @default(0)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  finishedAt    DateTime? @db.Timestamptz(3)
+
+  scenes   StoryCheckScene[]
+  findings StoryFinding[]
+
+  @@index([novelId, createdAt])
+  @@index([startedById])
+}
+
+/// One scene of a check. "checked" only when every answer about it could be read.
+model StoryCheckScene {
+  checkId    String     @db.Uuid
+  check      StoryCheck @relation(fields: [checkId], references: [id], onDelete: Cascade)
+  sceneId    String     @db.Uuid
+  scene      Scene      @relation(fields: [sceneId], references: [id], onDelete: Cascade)
+  position   Int
+  /// waiting, checked, not_checked or skipped
+  state      String     @default("waiting")
+  reason     String?
+  detail     String?
+  requests   Int        @default(0)
+  seconds    Int        @default(0)
+  /// Findings kept, and those left out: { quote, withdrawn, malformed, repeated, known }.
+  found      Int        @default(0)
+  leftOut    Json       @default("{}")
+  finishedAt DateTime?  @db.Timestamptz(3)
+
+  @@id([checkId, sceneId])
+  @@index([sceneId])
+}
+
+/// A possible contradiction. Both quotes are cut from the author's own text, never the model's.
+model StoryFinding {
+  id            String      @id @db.Uuid
+  workspaceId   String      @db.Uuid
+  novelId       String      @db.Uuid
+  novel         Novel       @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  checkId       String?     @db.Uuid
+  check         StoryCheck? @relation(fields: [checkId], references: [id], onDelete: SetNull)
+  sceneId       String      @db.Uuid
+  scene         Scene       @relation("FindingScene", fields: [sceneId], references: [id], onDelete: Cascade)
+  /// Hash of the scene's AI-visible text when it was checked: tells whether it changed since.
+  sceneHash     String
+  sceneQuote    String
+  /// The other side: a Codex entry or an earlier scene, exactly one.
+  sourceEntryId String?     @db.Uuid
+  sourceEntry   CodexEntry? @relation(fields: [sourceEntryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  sourceSceneId String?     @db.Uuid
+  sourceScene   Scene?      @relation("FindingSourceScene", fields: [sourceSceneId], references: [id], onDelete: Cascade)
+  sourceHash    String
+  sourceQuote   String
+  /// The model's words: shown as such, never as fact.
+  explanation   String      @default("")
+  certainty     String      @default("unsure")
+  /// open, to_fix, dismissed or resolved
+  status        String      @default("open")
+  version       Int         @default(1)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([novelId, status])
+  @@index([sceneId])
+  @@index([sourceEntryId])
+  @@index([sourceSceneId])
+  @@index([checkId])
+}
+
+/// A calendar the author defines for story dates (ADR-128). Gregorian is built in and has no
+/// row. Belongs to one novel or one series, like Codex fields.
+model StoryCalendar {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String?   @db.Uuid
+  novel       Novel?    @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId    String?   @db.Uuid
+  series      Series?   @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  name        String
+  /// [{ name, days }]
+  months      Json
+  /// [{ name, label, startYear, backward }]
+  eras        Json
+  version     Int       @default(1)
+  archivedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  events StoryEvent[]
+
+  @@unique([id, workspaceId])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+enum StoryEventKind {
+  event
+  birth
+  death
+  marriage
+}
+
+enum DateCertainty {
+  exact
+  approximate
+  uncertain
+}
+
+/// Something that happens in the story's world, at a date in story time (ADR-128). Never
+/// ordered by the manuscript: its order comes from its date alone. Belongs to one novel or
+/// one series; the calendar is null for Gregorian.
+model StoryEvent {
+  id          String         @id @db.Uuid
+  workspaceId String         @db.Uuid
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String?        @db.Uuid
+  novel       Novel?         @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId    String?        @db.Uuid
+  series      Series?        @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  calendarId  String?        @db.Uuid
+  calendar    StoryCalendar? @relation(fields: [calendarId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  title       String
+  notes       String         @default("")
+  kind        StoryEventKind @default(event)
+  startYear   Int
+  startMonth  Int?
+  startDay    Int?
+  endYear     Int?
+  endMonth    Int?
+  endDay      Int?
+  certainty   DateCertainty  @default(exact)
+  color       String?
+  /// First and last day of the event on its calendar's day line (sorting only).
+  sortFirst   BigInt
+  sortLast    BigInt
+  version     Int            @default(1)
+  archivedAt  DateTime?      @db.Timestamptz(3)
+  deletedAt   DateTime?      @db.Timestamptz(3)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  links StoryEventLink[]
+
+  @@unique([id, workspaceId])
+  @@index([novelId])
+  @@index([seriesId])
+  @@index([calendarId, sortFirst])
+}
+
+/// An event shown with a Codex entry or a scene (ADR-128), under the asset link rules.
+model StoryEventLink {
+  id          String      @id @db.Uuid
+  workspaceId String      @db.Uuid
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  eventId     String      @db.Uuid
+  event       StoryEvent  @relation(fields: [eventId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entryId     String?     @db.Uuid
+  entry       CodexEntry? @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  sceneId     String?     @db.Uuid
+  novelId     String?     @db.Uuid
+  scene       Scene?      @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([eventId, entryId])
+  @@unique([eventId, sceneId])
+  @@index([entryId])
+  @@index([sceneId])
+}
+
+/// A manual link from a scene to an entry, independent of detected mentions (ADR-062).
+model SceneReference {
+  sceneId     String              @db.Uuid
+  entryId     String              @db.Uuid
+  novelId     String              @db.Uuid
+  workspaceId String              @db.Uuid
+  scene       Scene               @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  entry       CodexEntry          @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  provenance  ReferenceProvenance @default(manual)
+  createdById String?             @db.Uuid
+  createdAt   DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@id([sceneId, entryId])
+  @@index([entryId])
+  @@index([novelId])
+}
+
+/// A story-dependent change to an entry, anchored at a scene (ADR-063).
+model CodexProgression {
+  id            String                @id @db.Uuid
+  workspaceId   String                @db.Uuid
+  entryId       String                @db.Uuid
+  entry         CodexEntry            @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  anchorSceneId String                @db.Uuid
+  anchorNovelId String                @db.Uuid
+  anchor        Scene                 @relation(fields: [anchorSceneId, anchorNovelId], references: [id, novelId], onDelete: Restrict)
+  operation     ProgressionOperation
+  fieldId       String?               @db.Uuid
+  field         CodexFieldDefinition? @relation(fields: [fieldId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  /// append/replace: note-schema JSON; field: the field value.
+  value         Json
+  note          String                @default("")
+  /// Creation order per entry; breaks ties at the same scene.
+  sequence      Int
+  aiVisible     Boolean               @default(true)
+  version       Int                   @default(1)
+  archivedAt    DateTime?             @db.Timestamptz(3)
+  createdAt     DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@unique([entryId, sequence])
+  @@index([anchorSceneId])
+  @@index([anchorNovelId])
+}
+
+model CodexEntryRevision {
+  id           String         @id @db.Uuid
+  workspaceId  String         @db.Uuid
+  entryId      String         @db.Uuid
+  entry        CodexEntry     @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// The whole entry as the API returns it (ADR-064).
+  snapshot     Json
+  entryVersion Int
+  reason       RevisionReason
+  label        String         @default("")
+  createdById  String?        @db.Uuid
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([entryId, createdAt])
+}
+
+model Snippet {
+  id            String            @id @db.Uuid
+  workspaceId   String            @db.Uuid
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId       String?           @db.Uuid
+  novel         Novel?            @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId      String?           @db.Uuid
+  series        Series?           @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  title         String
+  /// Note-schema ProseMirror JSON. Its own version, so starring never conflicts with typing.
+  doc           Json
+  schemaVersion Int               @default(1)
+  bodyVersion   Int               @default(1)
+  lastClientId  String?
+  lastHash      String?
+  wordCount     Int               @default(0)
+  category      String            @default("")
+  starred       Boolean           @default(false)
+  pinned        Boolean           @default(false)
+  aiVisibility  SnippetVisibility @default(manual)
+  searchText    String            @default("")
+  version       Int               @default(1)
+  archivedAt    DateTime?         @db.Timestamptz(3)
+  deletedAt     DateTime?         @db.Timestamptz(3)
+  createdAt     DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(3)
+
+  revisions SnippetRevision[]
+  passages  PassageIndex?
+
+  @@unique([id, workspaceId])
+  @@index([novelId])
+  @@index([seriesId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "Snippet_searchText_trgm_idx")
+}
+
+model SnippetRevision {
+  id            String         @id @db.Uuid
+  workspaceId   String         @db.Uuid
+  snippetId     String         @db.Uuid
+  snippet       Snippet        @relation(fields: [snippetId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  title         String
+  doc           Json
+  schemaVersion Int
+  bodyVersion   Int
+  wordCount     Int
+  reason        RevisionReason
+  label         String         @default("")
+  createdById   String?        @db.Uuid
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@index([snippetId, createdAt])
+}
+
+/// Indexing state of one mention source (ADR-061).
+model MentionSource {
+  sourceType     MentionSourceType
+  sourceId       String             @db.Uuid
+  workspaceId    String             @db.Uuid
+  novelId        String?            @db.Uuid
+  seriesId       String?            @db.Uuid
+  /// Version of the source and "<novel rules>:<series rules>" the published mentions came from.
+  indexedVersion Int?
+  indexedRules   String?
+  state          MentionSourceState @default(pending)
+  error          String?
+  updatedAt      DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@id([sourceType, sourceId])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+model Mention {
+  id                String            @id @db.Uuid
+  workspaceId       String            @db.Uuid
+  sourceType        MentionSourceType
+  sourceId          String            @db.Uuid
+  sourceVersion     Int
+  novelId           String?           @db.Uuid
+  seriesId          String?           @db.Uuid
+  /// The scene for scene prose and summaries (scene presence).
+  sceneId           String?           @db.Uuid
+  /// Null for an ambiguous alias: see candidateEntryIds (ADR-060).
+  entryId           String?           @db.Uuid
+  entry             CodexEntry?       @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  candidateEntryIds String[]          @db.Uuid
+  alias             String
+  start             Int
+  end               Int
+  excerpt           String
+  createdAt         DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([entryId])
+  @@index([sourceType, sourceId])
+  @@index([novelId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 7: AI provider gateway (ADR-079…084). Connections, models and collections are
+// workspace settings; generation runs record what was asked of which model, never the key.
+
+enum ProviderType {
+  mock
+  ollama
+  openai_compatible
+}
+
+enum ProviderLocation {
+  local
+  cloud
+}
+
+enum GenerationStatus {
+  queued
+  running
+  completed
+  canceled
+  failed
+  interrupted
+}
+
+model ModelConnection {
+  id             String           @id @db.Uuid
+  workspaceId    String           @db.Uuid
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name           String
+  type           ProviderType
+  /// Normalised origin plus optional path prefix, without credentials, query or fragment.
+  baseUrl        String
+  /// Decided by the server from the resolved address when saved and on every request.
+  location       ProviderLocation @default(local)
+  /// AES-256-GCM sealed key (ADR-080): "v1.<keyId>.<iv>.<tag>.<ciphertext>", base64url parts.
+  secret         String?
+  enabled        Boolean          @default(true)
+  /// Explicit per-connection consent to send text to a cloud provider (null = none).
+  cloudConsentAt DateTime?        @db.Timestamptz(3)
+  timeoutMs      Int              @default(300000)
+  maxConcurrency Int              @default(1)
+  lastTestAt     DateTime?        @db.Timestamptz(3)
+  lastTestOk     Boolean?
+  lastTestError  String?
+  version        Int              @default(1)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime         @updatedAt @db.Timestamptz(3)
+  archivedAt     DateTime?        @db.Timestamptz(3)
+
+  models ModelDefinition[]
+  runs   GenerationRun[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+model ModelDefinition {
+  id           String          @id @db.Uuid
+  workspaceId  String          @db.Uuid
+  workspace    Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connectionId String          @db.Uuid
+  connection   ModelConnection @relation(fields: [connectionId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// The provider's own model name (e.g. "qwen3.5:9b").
+  modelId      String
+  displayName  String
+  /// What discovery reported: { contextWindow, maxOutput, streaming, reasoning, vision, tools, embeddings, structured, family, parameterSize, quantization }.
+  discovered   Json            @default("{}")
+  /// Owner corrections that win over discovery: { contextWindow, maxOutput, ... }.
+  overrides    Json            @default("{}")
+  /// Default parameters: { temperature, topP, maxOutput, stop, reasoning }.
+  defaults     Json            @default("{}")
+  available    Boolean         @default(true)
+  enabled      Boolean         @default(true)
+  lastSeenAt   DateTime?       @db.Timestamptz(3)
+  version      Int             @default(1)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(3)
+
+  collectionItems ModelCollectionItem[]
+  runs            GenerationRun[]
+  personaModels   PersonaModel[]
+
+  @@unique([id, workspaceId])
+  @@unique([connectionId, modelId])
+  @@index([workspaceId])
+}
+
+model ModelCollection {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  position    Int
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  items ModelCollectionItem[]
+
+  @@unique([id, workspaceId])
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+model ModelCollectionItem {
+  collectionId String          @db.Uuid
+  workspaceId  String          @db.Uuid
+  collection   ModelCollection @relation(fields: [collectionId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  modelId      String          @db.Uuid
+  model        ModelDefinition @relation(fields: [modelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  position     Int
+
+  @@id([collectionId, modelId])
+  @@index([modelId])
+}
+
+model GenerationRun {
+  id                  String           @id @db.Uuid
+  workspaceId         String           @db.Uuid
+  workspace           Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId              String           @db.Uuid
+  user                User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connectionId        String?          @db.Uuid
+  connection          ModelConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  modelId             String?          @db.Uuid
+  model               ModelDefinition? @relation(fields: [modelId], references: [id], onDelete: SetNull)
+  /// Snapshots, kept if the connection or model is later changed.
+  providerType        ProviderType
+  providerName        String
+  providerLocation    ProviderLocation
+  modelName           String
+  /// What asked for the run: "try" (settings) in Phase 7; prompt tasks from Phase 8.
+  task                String
+  status              GenerationStatus @default(queued)
+  /// Parameters actually sent to the provider.
+  parameters          Json             @default("{}")
+  /// Size and SHA-256 of the input; the text itself is not stored (ADR-079).
+  inputChars          Int              @default(0)
+  inputSha256         String?
+  inputTokensEstimate Int              @default(0)
+  /// Provider-reported usage { inputTokens, outputTokens } when given.
+  usage               Json?
+  /// The draft the model wrote. Never applied to the manuscript by the gateway.
+  output              String           @default("")
+  reasoning           String           @default("")
+  finishReason        String?
+  errorCategory       String?
+  errorMessage        String?
+  createdAt           DateTime         @default(now()) @db.Timestamptz(3)
+  startedAt           DateTime?        @db.Timestamptz(3)
+  firstTokenAt        DateTime?        @db.Timestamptz(3)
+  finishedAt          DateTime?        @db.Timestamptz(3)
+  cancelRequestedAt   DateTime?        @db.Timestamptz(3)
+  /// Phase 8 (ADR-092): the prompt version used ("<versionId>" or "builtin:<name>@<n>"),
+  /// the context manifest (ids, versions, reasons, sizes; no text) and the preview hash.
+  promptRef           String?
+  /// Phase 13 (ADR-121): the persona chosen for this run ("builtin:<slug>@<n>" or
+  /// "<promptId>@<version>"), or null when the prompt's own voice was used.
+  personaRef          String?
+  novelId             String?          @db.Uuid
+  contextManifest     Json?
+  previewHash         String?
+  /// Phase 9 (ADR-095): what the draft is for and what the author did with it (no text).
+  sceneId             String?          @db.Uuid
+  baseContentVersion  Int?
+  target              Json?
+  outcome             RunOutcome?
+  outcomeAt           DateTime?        @db.Timestamptz(3)
+  chatMessages        ChatMessage[]
+
+  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
+  @@index([sceneId, userId])
+  @@index([status])
+}
+
+// ----- Prompt library (Phase 8, ADR-087) -------------------------------------------------
+
+enum PromptKind {
+  prompt
+  component
+  persona
+}
+
+/// The four prompt types (PRM-001).
+enum PromptType {
+  beat
+  summary
+  rewrite
+  chat
+}
+
+/// A user prompt, component or persona. Scope: the account (no novel, no series), one series
+/// or one novel. Its text lives in immutable versions.
+model Prompt {
+  id               String          @id @db.Uuid
+  workspaceId      String          @db.Uuid
+  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId          String?         @db.Uuid
+  novel            Novel?          @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId         String?         @db.Uuid
+  series           Series?         @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  kind             PromptKind
+  /// Only for kind `prompt`.
+  type             PromptType?
+  name             String
+  description      String          @default("")
+  category         String          @default("")
+  /// Components and personas are included by slug (unique per scope among live rows).
+  slug             String?
+  currentVersionId String?         @db.Uuid
+  /// "builtin:<name>" or a prompt id this one was copied from.
+  clonedFrom       String?
+  version          Int             @default(1)
+  archivedAt       DateTime?       @db.Timestamptz(3)
+  createdAt        DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime        @updatedAt @db.Timestamptz(3)
+  versions         PromptVersion[]
+  defaults         PromptDefault[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId, kind])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+/// One saved state of a prompt. Never updated (trigger); saving makes a new version.
+model PromptVersion {
+  id             String   @id @db.Uuid
+  workspaceId    String   @db.Uuid
+  promptId       String   @db.Uuid
+  prompt         Prompt   @relation(fields: [promptId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  number         Int
+  systemTemplate String   @default("")
+  userTemplate   String   @default("")
+  /// [{ key, label, kind, required, default, options }]
+  inputs         Json     @default("[]")
+  /// Generation parameters suggested by the prompt (temperature, answer length …).
+  modelDefaults  Json     @default("{}")
+  sha256         String
+  createdById    String?  @db.Uuid
+  createdBy      User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([promptId, number])
+}
+
+/// The prompt used for a type unless one is chosen explicitly (PRM-006). Scope: account,
+/// series or novel. `builtinId` or `promptId`, exactly one.
+model PromptDefault {
+  id          String     @id @db.Uuid
+  workspaceId String     @db.Uuid
+  workspace   Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  novelId     String?    @db.Uuid
+  novel       Novel?     @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  seriesId    String?    @db.Uuid
+  series      Series?    @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  type        PromptType
+  promptId    String?    @db.Uuid
+  prompt      Prompt?    @relation(fields: [promptId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  builtinId   String?
+  updatedAt   DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([workspaceId, type])
+}
+
+// ----- Phase 9: AI writing outcomes and Workshop chat (ADR-095, ADR-098) -----
+
+enum RunOutcome {
+  accepted
+  replaced
+  inserted
+  dismissed
+}
+
+enum ChatRole {
+  user
+  assistant
+}
+
+/// A Workshop conversation. Belongs to one novel and to its author only.
+model ChatThread {
+  id          String        @id @db.Uuid
+  workspaceId String        @db.Uuid
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  novelId     String        @db.Uuid
+  novel       Novel         @relation(fields: [novelId], references: [id], onDelete: Cascade)
+  userId      String        @db.Uuid
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title       String        @default("")
+  pinned      Boolean       @default(false)
+  archivedAt  DateTime?     @db.Timestamptz(3)
+  version     Int           @default(1)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+  messages    ChatMessage[]
+
+  @@index([novelId, userId, updatedAt])
+}
+
+/// A turn. User messages hold the author's text and the context choices; assistant
+/// messages point at the run that holds the answer (its text, status and model).
+model ChatMessage {
+  id        String         @id @db.Uuid
+  threadId  String         @db.Uuid
+  thread    ChatThread     @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  seq       Int
+  role      ChatRole
+  content   String         @default("")
+  /// User messages: what was chosen for the context (ids and settings, no story text).
+  context   Json?
+  runId     String?        @db.Uuid
+  run       GenerationRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  /// Assistant messages: the user message answered; alternates share it.
+  replyToId String?        @db.Uuid
+  selected  Boolean        @default(true)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+
+  @@unique([threadId, seq])
+  @@index([replyToId])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 11: imports (ADR-109). One row per completed import; the original file is an asset
+// of kind import_source. Counts and the unsupported-content report hold no manuscript text.
+// ---------------------------------------------------------------------------
+
+enum ImportFormat {
+  docx
+  html
+  markdown
+  text
+}
+
+model ImportRecord {
+  id          String       @id @db.Uuid
+  workspaceId String       @db.Uuid
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String       @db.Uuid
+  novel       Novel        @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  assetId     String       @unique @db.Uuid
+  asset       Asset        @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  format      ImportFormat
+  /// Display only (sanitized); never used to build a path.
+  fileName    String
+  sha256      String
+  bytes       Int
+  /// { acts, chapters, scenes, words } as created.
+  counts      Json
+  /// The mapping used (heading roles and scene breaks).
+  mapping     Json
+  /// { unsupported: [{ kind, count }], notes: [...] } (no examples: they can quote text).
+  report      Json
+  createdById String?      @db.Uuid
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([novelId, createdAt])
+}
+
+/// Phase 13 (ADR-121, PRM-016): the model a persona prefers, per workspace. Built-in
+/// personas have no row of their own, so the persona is named by "builtin:<slug>" or a
+/// prompt id. Removing the model removes the preference.
+model PersonaModel {
+  id          String          @id @db.Uuid
+  workspaceId String          @db.Uuid
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  personaRef  String
+  modelId     String          @db.Uuid
+  model       ModelDefinition @relation(fields: [modelId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  version     Int             @default(1)
+  createdAt   DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([workspaceId, personaRef])
+  @@index([modelId])
+}
+
+/// An image or map in the asset library (ADR-122): its own title, caption, alt text, folder
+/// and tags, in a novel, a series or the whole workspace. The file is an Asset.
+model LibraryAsset {
+  id          String    @id @db.Uuid
+  workspaceId String    @db.Uuid
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId     String?   @db.Uuid
+  novel       Novel?    @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId    String?   @db.Uuid
+  series      Series?   @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  assetId     String    @db.Uuid
+  asset       Asset     @relation(fields: [assetId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  title       String
+  caption     String    @default("")
+  altText     String    @default("")
+  /// One level of named groups; "" is no folder.
+  folder      String    @default("")
+  tags        String[]  @default([])
+  isMap       Boolean   @default(false)
+  version     Int       @default(1)
+  createdById String?   @db.Uuid
+  archivedAt  DateTime? @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  links       AssetLink[]
+  /// When it is a map (ADR-129): its layers and features.
+  mapLayers   MapLayer[]
+  mapFeatures MapFeature[]
+
+  @@unique([id, workspaceId])
+  /// One library entry per file.
+  @@unique([assetId, workspaceId])
+  @@index([workspaceId, folder])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+/// A library image shown with a Codex entry or a scene (one of the two; same workspace).
+model AssetLink {
+  id             String       @id @db.Uuid
+  workspaceId    String       @db.Uuid
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  libraryAssetId String       @db.Uuid
+  libraryAsset   LibraryAsset @relation(fields: [libraryAssetId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entryId        String?      @db.Uuid
+  entry          CodexEntry?  @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  sceneId        String?      @db.Uuid
+  novelId        String?      @db.Uuid
+  scene          Scene?       @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@unique([libraryAssetId, entryId])
+  @@unique([libraryAssetId, sceneId])
+  @@index([entryId])
+  @@index([sceneId])
+}
+
+/// A named group of features on a map (ADR-129), shown or hidden together.
+model MapLayer {
+  id             String       @id @db.Uuid
+  workspaceId    String       @db.Uuid
+  workspace      Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  libraryAssetId String       @db.Uuid
+  map            LibraryAsset @relation(fields: [libraryAssetId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  name           String
+  /// 0, 1, 2… in the order the author set; drawn in that order.
+  position       Int
+  shownByDefault Boolean      @default(true)
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime     @updatedAt @db.Timestamptz(3)
+
+  features MapFeature[]
+
+  @@unique([id, libraryAssetId])
+  @@index([libraryAssetId, position])
+}
+
+enum MapFeatureKind {
+  marker
+  region
+}
+
+/// A marker or a region on a map (ADR-129). Points are fractions (0–1) of the image's width
+/// and height, so they stay put at any display size or zoom. A marker has one point; a region
+/// 3–200 in drawing order.
+model MapFeature {
+  id             String         @id @db.Uuid
+  workspaceId    String         @db.Uuid
+  workspace      Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  libraryAssetId String         @db.Uuid
+  map            LibraryAsset   @relation(fields: [libraryAssetId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  /// A layer of the same map, or none (always shown).
+  layerId        String?        @db.Uuid
+  layer          MapLayer?      @relation(fields: [layerId, libraryAssetId], references: [id, libraryAssetId], onDelete: NoAction)
+  kind           MapFeatureKind
+  label          String
+  notes          String         @default("")
+  color          String?
+  xs             Float[]
+  ys             Float[]
+  version        Int            @default(1)
+  createdById    String?        @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime       @updatedAt @db.Timestamptz(3)
+
+  links MapFeatureLink[]
+
+  @@unique([id, workspaceId])
+  @@index([libraryAssetId])
+  @@index([layerId])
+}
+
+/// A map feature linked to a Codex entry or a scene (one of the two; same workspace).
+model MapFeatureLink {
+  id          String      @id @db.Uuid
+  workspaceId String      @db.Uuid
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  featureId   String      @db.Uuid
+  feature     MapFeature  @relation(fields: [featureId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entryId     String?     @db.Uuid
+  entry       CodexEntry? @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  sceneId     String?     @db.Uuid
+  novelId     String?     @db.Uuid
+  scene       Scene?      @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([featureId, entryId])
+  @@unique([featureId, sceneId])
+  @@index([entryId])
+  @@index([sceneId])
+}
+
+enum ResearchStatus {
+  /// Waiting for the job worker to extract the text.
+  pending
+  ready
+  /// A PDF without a text layer (scanned?): kept and downloadable, nothing to search.
+  no_text
+  failed
+}
+
+/// Whether a research document may be offered as AI context (ADR-125). Never automatic.
+enum ResearchAiUse {
+  never
+  when_chosen
+}
+
+/// A research document (ADR-123): the file as uploaded plus its citation details. Scope as
+/// a library image: the whole library, a series or a novel.
+model ResearchDocument {
+  id            String         @id @db.Uuid
+  workspaceId   String         @db.Uuid
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  novelId       String?        @db.Uuid
+  novel         Novel?         @relation(fields: [novelId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  seriesId      String?        @db.Uuid
+  series        Series?        @relation(fields: [seriesId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  assetId       String         @db.Uuid
+  asset         Asset          @relation(fields: [assetId, workspaceId], references: [id, workspaceId], onDelete: Restrict)
+  title         String
+  author        String         @default("")
+  publisher     String         @default("")
+  /// Free text: "1998", "c. 1850", "2026-03".
+  year          String         @default("")
+  /// Shown and copied, never fetched by the app.
+  url           String         @default("")
+  notes         String         @default("")
+  /// pdf, docx, markdown, html or text.
+  format        String
+  status        ResearchStatus @default(pending)
+  /// Why extraction failed, or what was left out (over the page or character limit).
+  statusMessage String         @default("")
+  pageCount     Int?
+  charCount     Int            @default(0)
+  passageCount  Int            @default(0)
+  aiUse         ResearchAiUse  @default(never)
+  version       Int            @default(1)
+  createdById   String?        @db.Uuid
+  extractedAt   DateTime?      @db.Timestamptz(3)
+  archivedAt    DateTime?      @db.Timestamptz(3)
+  deletedAt     DateTime?      @db.Timestamptz(3)
+  createdAt     DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime       @updatedAt @db.Timestamptz(3)
+
+  passages ResearchPassage[]
+  links    ResearchLink[]
+
+  @@unique([id, workspaceId])
+  @@unique([assetId, workspaceId])
+  @@index([workspaceId, title])
+  @@index([novelId])
+  @@index([seriesId])
+}
+
+/// A piece of a research document's extracted text, in reading order, with its page (PDF)
+/// or heading path (other formats). Replaced whole when the text is extracted again.
+model ResearchPassage {
+  id          String           @id @db.Uuid
+  workspaceId String           @db.Uuid
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  documentId  String           @db.Uuid
+  document    ResearchDocument @relation(fields: [documentId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  ordinal     Int
+  page        Int?
+  section     String           @default("")
+  text        String
+  /// Lower-case, whitespace-folded text for keyword search (trigram index).
+  searchText  String
+
+  @@unique([documentId, ordinal])
+  @@index([workspaceId])
+  @@index([searchText(ops: raw("gin_trgm_ops"))], type: Gin, map: "ResearchPassage_searchText_trgm_idx")
+}
+
+/// A research document listed with a Codex entry or a scene.
+model ResearchLink {
+  id          String           @id @db.Uuid
+  workspaceId String           @db.Uuid
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  documentId  String           @db.Uuid
+  document    ResearchDocument @relation(fields: [documentId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  entryId     String?          @db.Uuid
+  entry       CodexEntry?      @relation(fields: [entryId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+  sceneId     String?          @db.Uuid
+  novelId     String?          @db.Uuid
+  scene       Scene?           @relation(fields: [sceneId, novelId], references: [id, novelId], onDelete: Cascade)
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([documentId, entryId])
+  @@unique([documentId, sceneId])
+  @@index([entryId])
+  @@index([sceneId])
+}

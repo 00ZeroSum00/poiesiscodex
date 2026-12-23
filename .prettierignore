@@ -1,0 +1,17 @@
+node_modules/
+pnpm-lock.yaml
+.next/
+coverage/
+data/
+backups/
+docs/reference/
+# Owner-supplied planning documents keep their original formatting
+docs/MASTER_BUILD_PLAN.md
+CLAUDE.md
+START_HERE.md
+src/generated/
+test-results*/
+playwright-report*/
+# Legal texts stay exactly as written
+LICENSE.md
+WRITING-PERMISSION.md

@@ -1,0 +1,48 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+.next/
+out/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# test output
+test-results*/
+playwright-report*/
+blob-report/
+playwright/.cache/
+
+# local environment and secrets — never commit
+.env
+.env.*
+!.env.example
+!.env.production.example
+*.pem
+*.key
+
+# runtime data (assets, uploads, backups, exports), at the repository root only: a source
+# folder named data (such as the export/data API route) must still be committed
+/data/
+/backups/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# generated code
+src/generated/
+.claude/
+
+# Words that must never appear in a shared copy (pnpm share:copy)
+.share-private.txt

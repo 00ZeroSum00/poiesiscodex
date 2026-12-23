@@ -1,0 +1,207 @@
+# PoiesisCodex production stack (ADR-133, FND-023). Install and start it with
+#   pnpm prod:setup
+# which writes .env.production (secrets, never printed or committed), builds the versioned
+# images, migrates and starts the app on http://localhost:3230. By hand, always name the
+# project and the env file:
+#   docker compose -p poiesiscodex --env-file .env.production ps
+#
+# - The app listens on 127.0.0.1 only. Opening it to the network needs an owner decision
+#   (ADR-133), a change to this file and a firewall rule; no variable switches it on.
+# - The database has NO host port; only the app and the one-shot migrate step reach it, on an
+#   internal network with no route out.
+# - Migrations run once, as their own step, before the app starts.
+# - Images are tagged with the app version (poiesiscodex:<version>), so an upgrade keeps the
+#   previous image to return to.
+# - Every container runs without extra privileges, with memory, CPU and process limits and
+#   rotated logs. The app and migrate containers also have a read-only root filesystem and no
+#   Linux capabilities; the database keeps only the capabilities its entrypoint needs.
+# Never run `down -v` on this project: it deletes the database and stored files.
+name: ${COMPOSE_PROJECT_NAME:-poiesiscodex}
+
+x-db-url: &db-url postgresql://${POSTGRES_USER:?set in env file}:${POSTGRES_PASSWORD:?set in env file}@db:5432/${POSTGRES_DB:?set in env file}
+
+# Docker's own log files, rotated: at most 5 × 10 MB per container.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    # Comes back whenever Docker starts, even if it was stopped by hand before (ADR-141).
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    read_only: true
+    tmpfs: ["/var/run/postgresql", "/tmp"]
+    shm_size: 256m
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 200
+    stop_grace_period: 30s
+    logging: *logging
+
+  migrate:
+    image: ${POIESIS_IMAGE:-poiesiscodex}-migrate:${POIESIS_VERSION:?set in env file}
+    build:
+      context: .
+      target: migrate
+      args: { APP_VERSION: "${POIESIS_VERSION}" }
+    restart: "no"
+    environment:
+      DATABASE_URL: *db-url
+      APP_URL: ${APP_URL:?set in env file}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    logging: *logging
+
+  app:
+    image: ${POIESIS_IMAGE:-poiesiscodex}:${POIESIS_VERSION:?set in env file}
+    build:
+      context: .
+      target: runtime
+      args: { APP_VERSION: "${POIESIS_VERSION}" }
+    # Comes back whenever Docker starts, even if it was stopped by hand before (ADR-141).
+    restart: always
+    environment:
+      APP_URL: ${APP_URL:?set in env file}
+      DATABASE_URL: *db-url
+      SESSION_SECRET: ${SESSION_SECRET:?set in env file}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set in env file}
+      ASSET_ROOT: /data/assets
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-}
+      LOCAL_AI_CONCURRENCY: ${LOCAL_AI_CONCURRENCY:-1}
+      # Local model servers the app may contact (origins). Inside this container the host's
+      # Ollama is host.docker.internal:11434. See OPERATIONS.md.
+      AI_LOCAL_ENDPOINTS: ${AI_LOCAL_ENDPOINTS:-http://host.docker.internal:11434}
+      ALLOW_CLOUD_AI: ${ALLOW_CLOUD_AI:-false}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3230}:3000"
+    volumes:
+      - assets:/data/assets
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    networks: [internal, edge]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    init: true
+    read_only: true
+    # Next.js may write its cache; everything else the app writes goes to /data/assets.
+    tmpfs: ["/tmp", "/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 200
+    stop_grace_period: 20s
+    logging: *logging
+
+  # One-shot backup (ADR-134): `pnpm prod:backup` runs it; `up` never starts it (profile).
+  # Reads the database on the internal network and the stored files read-only, and writes
+  # poiesiscodex-<time> folders to BACKUP_DIR on the host, then removes old backups of this
+  # installation (7 daily, 4 weekly, 6 monthly). Runs as the app's user (1000), which owns
+  # the stored files.
+  backup:
+    image: ${POIESIS_IMAGE:-poiesiscodex}-backup:${POIESIS_VERSION:?set in env file}
+    build:
+      context: .
+      target: backup
+      args: { APP_VERSION: "${POIESIS_VERSION}" }
+    profiles: ["backup"]
+    restart: "no"
+    user: "1000:1000"
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      BACKUP_STACK: ${COMPOSE_PROJECT_NAME:-poiesiscodex}
+    volumes:
+      - type: volume
+        source: assets
+        target: /data/assets
+        read_only: true
+      - type: bind
+        source: ${BACKUP_DIR:?set in env file}
+        target: /backups
+        bind: { create_host_path: false }
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    logging: *logging
+
+  # One-shot recovery (ADR-135): `pnpm prod:recover <backup> --confirm <name>` runs it after
+  # the isolated restore check passed and with the app stopped. Same image as backup. Restores
+  # into a new database and swaps names, so the replaced database is kept under another name;
+  # the replaced stored files are set aside in .recover-previous-<time>. Reads the backup
+  # folder read-only; writes only the stored files and the database.
+  recover:
+    image: ${POIESIS_IMAGE:-poiesiscodex}-backup:${POIESIS_VERSION:?set in env file}
+    profiles: ["recover"]
+    restart: "no"
+    user: "1000:1000"
+    command: ["node", "scripts/prod-recover-run.ts"]
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB}
+      RECOVER_STACK: ${COMPOSE_PROJECT_NAME:-poiesiscodex}
+      # RECOVER_NAME and RECOVER_STAMP are passed by prod:recover with `run -e`.
+    volumes:
+      - type: volume
+        source: assets
+        target: /data/assets
+      - type: bind
+        source: ${BACKUP_DIR:?set in env file}
+        target: /backups
+        read_only: true
+        bind: { create_host_path: false }
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 100
+    logging: *logging
+
+volumes:
+  pgdata:
+  assets:
+
+networks:
+  # No route out from the database network.
+  internal: { internal: true }
+  edge: {}
