@@ -2984,31 +2984,6 @@ export const HELP_SECTIONS: HelpSection[] = [
         inline: [
           {
             t: "text",
-            v: "Musings were called Snippets before version 1.1.0; nothing about them changed but the name, and prompts that use ",
-          },
-          {
-            t: "code",
-            v: "{{snippets}}",
-          },
-          {
-            t: "text",
-            v: " still work (",
-          },
-          {
-            t: "code",
-            v: "{{musings}}",
-          },
-          {
-            t: "text",
-            v: " is the new name).",
-          },
-        ],
-      },
-      {
-        kind: "p",
-        inline: [
-          {
-            t: "text",
             v: "The ",
           },
           {
@@ -3079,7 +3054,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
     ],
     search:
-      "musings musings were called snippets before version 1.1.0; nothing about them changed but the name, and prompts that use {{snippets}} still work ({{musings}} is the new name). the musings tab keeps loose notes beside your manuscript: research, a style guide, a glossary, deleted passages. new musing asks for a title and an optional category (a starter list is offered; any text works). musings save automatically, like scenes, with the same recovery and conflict protection. in a musing: star it (starred first), pin it, choose a category and whether ai may use it, and from ⋯: history…, copy as text, export as markdown or plain text, archive or move to the trash.",
+      "musings the musings tab keeps loose notes beside your manuscript: research, a style guide, a glossary, deleted passages. new musing asks for a title and an optional category (a starter list is offered; any text works). musings save automatically, like scenes, with the same recovery and conflict protection. in a musing: star it (starred first), pin it, choose a category and whether ai may use it, and from ⋯: history…, copy as text, export as markdown or plain text, archive or move to the trash.",
   },
   {
     id: "calendars",

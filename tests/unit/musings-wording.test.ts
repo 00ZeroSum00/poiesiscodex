@@ -12,13 +12,8 @@ import { canonicalName, insertedNames, parseTemplate } from "@/shared/prompts/te
 const ROOT = join(import.meta.dirname, "..", "..");
 const SRC = join(ROOT, "src");
 
-/** Text that may say "Snippet": table names in SQL, and the one note in Help about the rename. */
-const ALLOWED = [
-  /"Snippet(Revision)?"/,
-  /x\."snippetId"/,
-  /^SnippetRevision$/,
-  /called snippets before/i,
-];
+/** Text that may say "Snippet": table names in SQL. */
+const ALLOWED = [/"Snippet(Revision)?"/, /x\."snippetId"/, /^SnippetRevision$/];
 
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {

@@ -186,8 +186,6 @@ When a novel leaves its series (in its settings), PoiesisCodex shows which serie
 
 ## Musings
 
-Musings were called Snippets before version 1.1.0; nothing about them changed but the name, and prompts that use `{{snippets}}` still work (`{{musings}}` is the new name).
-
 The **Musings** tab keeps loose notes beside your manuscript: research, a style guide, a glossary, deleted passages. **New musing** asks for a title and an optional category (a starter list is offered; any text works). Musings save automatically, like scenes, with the same recovery and conflict protection. In a musing: star it (starred first), pin it, choose a category and whether AI may use it, and from **⋯**: **History…**, **Copy as text**, **Export** as Markdown or plain text, **Archive** or **Move to the trash**.
 
 ## Calendars
