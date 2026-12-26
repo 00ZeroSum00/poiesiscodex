@@ -180,7 +180,7 @@ pnpm.cmd prod:setup
 It:
 
 1. checks that Docker is running and that port 3230 is free;
-2. asks where backups go, the first time (or takes `--backup-dir <folder>`; ADR-153), and writes `.env.production` from `.env.production.example` with new random secrets. The values are never printed, and an existing file is never overwritten;
+2. asks for a place for backups, the first time (or takes `--backup-dir <place>`), and makes the folder `PoiesisCodexBackups` there (ADR-153, 157), and writes `.env.production` from `.env.production.example` with new random secrets. The values are never printed, and an existing file is never overwritten;
 3. builds the images `poiesiscodex:<version>` and `poiesiscodex-migrate:<version>` (several minutes the first time);
 4. starts the database, applies the database updates once, starts the app and waits until `/api/ready` answers;
 5. tells you how to create the owner account:
@@ -307,6 +307,8 @@ docker compose -p poiesiscodex --env-file .env.production exec -T app rm -rf /da
 ```
 
 Run these in PowerShell, not Git Bash: Git Bash rewrites `/data/...` paths, and the command would then remove nothing. Until removed, the kept database and files take disk space, but backups leave the set-aside files out.
+
+**Books from PoiesisCodex for Windows** (ADR-159): copy the backup (`poiesiscodex-<time>`) into this installation's backup folder and run `prod:recover` as above. Then run `pnpm.cmd prod:reset-password`: it shows the address to sign in with and a link to set a password. Keys of cloud AI services have to be entered again. The other way round, choose “Look in another folder…” in the Windows program, Settings → Your files.
 
 If a recovery stops after swapping the database but before swapping the files (it says so), the app stays stopped. The checked copy of the backup's files is in `.recover-staging-<time>`. Run the same `prod:recover … --confirm` again: it starts from the beginning and keeps the database it replaces under another name again.
 

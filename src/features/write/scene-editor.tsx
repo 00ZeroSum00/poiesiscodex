@@ -134,7 +134,11 @@ export function SceneEditor({ scene, label }: { scene: SceneDto; label: string }
   }, [scene.id, drafts, loaded]);
 
   if (load.status === "loading") {
-    return <p className="py-6 font-sans text-sm text-ink-muted">Loading “{label}”…</p>;
+    return (
+      <p data-scene-loading="" className="py-6 font-sans text-sm text-ink-muted">
+        Loading “{label}”…
+      </p>
+    );
   }
   if (load.status === "error") {
     return (

@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fromWindows } from "./backup-format.ts";
 
 export const PROD_PROJECT = "poiesiscodex";
 export const PROD_PORT = 3230;
@@ -535,7 +536,7 @@ export function recoverProblems(input: {
   if (!/^poiesiscodex-\d{8}T\d{6}Z$/.test(input.name))
     problems.push("the folder name isn't a backup name");
   if (manifest.format !== "poiesiscodex-backup") problems.push("it isn't a PoiesisCodex backup");
-  if (manifest.stack !== input.project) {
+  if (manifest.stack !== input.project && !fromWindows(manifest.stack)) {
     problems.push(
       `it was made by ${typeof manifest.stack === "string" ? manifest.stack : "another installation"}, not ${input.project}`,
     );

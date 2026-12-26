@@ -20,6 +20,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_NAME,
   RECOVER_ASIDE_PREFIX,
+  fromWindows,
   type BackupManifest,
 } from "./lib/backup-format.ts";
 import { appliedMigrations, countRows } from "./lib/pg-snapshot.ts";
@@ -88,7 +89,8 @@ try {
     await readFile(path.join(backupDir, "manifest.json"), "utf8"),
   ) as BackupManifest;
   if ((manifest.format as string) !== BACKUP_FORMAT) fail("not a PoiesisCodex backup");
-  if (manifest.stack !== stack) fail("the backup was made by another installation");
+  if (manifest.stack !== stack && !fromWindows(manifest.stack))
+    fail("the backup was made by another installation");
   if ((await sha256(path.join(backupDir, manifest.database.file))) !== manifest.database.sha256)
     fail("the database file doesn't match its checksum");
   for (const file of manifest.assets.files) {

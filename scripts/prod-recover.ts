@@ -18,7 +18,7 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { cliArgs } from "./lib/env.ts";
-import type { BackupManifest } from "./lib/backup-format.ts";
+import { fromWindows, type BackupManifest } from "./lib/backup-format.ts";
 import {
   ProdError,
   appVersion,
@@ -238,6 +238,14 @@ async function main(): Promise<number> {
     rmSync(markerFile);
     if (marker)
       console.log(`  The unfinished upgrade to ${marker.to} is closed; ${installed} runs.`);
+  }
+
+  if (fromWindows(manifest.stack)) {
+    console.log("");
+    console.log("  These books come from PoiesisCodex for Windows, which signs in by itself.");
+    console.log(
+      `  Set a password with ${scriptCommand("prod:reset-password")}; it also shows the address to sign in with. Keys of cloud AI services have to be entered again.`,
+    );
   }
 
   console.log("");

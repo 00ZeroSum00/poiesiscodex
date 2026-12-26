@@ -18,13 +18,20 @@ export interface RetentionPlan {
 export function planRetention(
   candidates: readonly RetentionCandidate[],
   policy: { daily: number; weekly: number; monthly: number } = RETENTION,
+  /** Every backup this close to the newest is kept too (several a day, ADR-159). */
+  recentHours = 0,
 ): RetentionPlan {
   const sorted = [...candidates].sort(
     (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.name.localeCompare(a.name),
   );
   const keep = new Set<string>();
   const newest = sorted[0];
-  if (newest) keep.add(newest.name);
+  if (newest) {
+    const since = newest.createdAt.getTime() - recentHours * 3_600_000;
+    for (const each of sorted)
+      if (each === newest || (recentHours > 0 && each.createdAt.getTime() >= since))
+        keep.add(each.name);
+  }
   for (const [limit, key] of [
     [policy.daily, dayKey],
     [policy.weekly, weekKey],

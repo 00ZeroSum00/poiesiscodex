@@ -3,12 +3,26 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline/promises";
 import {
+  BACKUP_FOLDER_NAME,
   ProdError,
   backupDirProblem,
   defaultBackupDir,
   typedFolder,
   type ProdTarget,
 } from "./prod.ts";
+
+/**
+ * People name a place; the folder for the backups is made inside it (owner, 2026-12-24). A path
+ * that already leads to or into a backup folder is meant as it is. Rehearsals say exactly where.
+ */
+export function backupFolderIn(place: string, target: ProdTarget): string {
+  const named = place
+    .split(/[\\/]/)
+    .some((part) => part.toLowerCase() === BACKUP_FOLDER_NAME.toLowerCase());
+  return target.rehearsal || named || !path.isAbsolute(place)
+    ? place
+    : path.join(place, BACKUP_FOLDER_NAME);
+}
 
 type Terminal = { input: NodeJS.ReadableStream; output: NodeJS.WritableStream } | undefined;
 
@@ -38,7 +52,7 @@ export async function chooseBackupDir(
 ): Promise<string> {
   const ask = given === undefined && !target.rehearsal && terminal !== undefined;
   if (!ask) {
-    const dir = given === undefined ? suggested : typedFolder(given);
+    const dir = given === undefined ? suggested : backupFolderIn(typedFolder(given), target);
     const problem = folderProblem(dir, target);
     if (problem) throw new ProdError(`${problem}. Nothing was installed.`);
     return dir;
@@ -47,7 +61,8 @@ export async function chooseBackupDir(
     terminal.output.write(`${text}\n`);
   };
   say("\n» Choosing where backups go");
-  say("  Another drive than the one Docker uses is safest.");
+  say("  Name a place, such as your Documents folder. PoiesisCodex makes a folder named");
+  say(`  ${BACKUP_FOLDER_NAME} there. Another drive than the one Docker uses is safest.`);
   const prompt = createInterface(terminal);
   let closed = false;
   // Ctrl+C or Ctrl+D while it asks: stop, instead of ending silently half-way.
@@ -58,12 +73,13 @@ export async function chooseBackupDir(
   });
   try {
     for (;;) {
-      const answer =
-        typedFolder(await Promise.race([prompt.question(`  Folder [${suggested}]: `), stopped])) ||
-        suggested;
-      const problem = folderProblem(answer, target);
-      if (!problem) return answer;
-      say(`  ${problem}. Choose another folder.`);
+      const typed = typedFolder(
+        await Promise.race([prompt.question(`  Place [${path.dirname(suggested)}]: `), stopped]),
+      );
+      const folder = typed ? backupFolderIn(typed, target) : suggested;
+      const problem = folderProblem(folder, target);
+      if (!problem) return folder;
+      say(`  ${problem}. Choose another place.`);
     }
   } finally {
     closed = true;

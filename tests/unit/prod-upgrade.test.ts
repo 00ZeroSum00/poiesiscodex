@@ -211,6 +211,13 @@ describe("which backups prod:recover accepts", () => {
     expect(recoverProblems({ ...input, manifest: { ...manifest, format: "zip" } })).toHaveLength(1);
   });
 
+  it("accepts books from the Windows edition, by their exact kind of name only (ADR-159)", () => {
+    const from = (stack: string) => recoverProblems({ ...input, manifest: { ...manifest, stack } });
+    expect(from("poiesiscodex-windows-0a1b2c3d")).toEqual([]);
+    for (const other of ["poiesiscodex-windows", "poiesiscodex-windows-x", "x-windows-0a1b2c3d"])
+      expect(from(other)).toHaveLength(1);
+  });
+
   it("refuses a backup from a newer version than the one installed", () => {
     const problems = recoverProblems({
       ...input,

@@ -55,6 +55,8 @@ export interface BackupJob {
   /** Installation name written to the manifest; retention only removes its own backups. */
   stack: string;
   retention: boolean;
+  /** Retention keeps every backup of the last hours, besides its usual ones. */
+  keepRecentHours?: number;
   /** Defaults to "routine"; other purposes are never removed by retention. */
   purpose?: BackupPurpose;
   log: (line: string) => void;
@@ -257,7 +259,11 @@ export async function runBackup(job: BackupJob): Promise<BackupResult> {
     let retentionFailed = false;
     if (job.retention) {
       try {
-        const plan = planRetention(await recognisedBackups(job.outRoot, job.stack));
+        const plan = planRetention(
+          await recognisedBackups(job.outRoot, job.stack),
+          undefined,
+          job.keepRecentHours,
+        );
         for (const old of plan.remove) {
           if (old === name) continue;
           await rm(path.join(job.outRoot, old), { recursive: true });

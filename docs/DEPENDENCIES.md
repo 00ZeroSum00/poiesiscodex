@@ -151,3 +151,17 @@ Approved by the owner on 2026-12-22. `pnpm licenses:check` and `pnpm audit` clea
 | (through them) linebreak 2.x, png-js 3.x, fflate 0.8.4, brotli 2.2.0, dfa 2.0.0, restructure 3.0.2, unicode-trie 3.0.0, unicode-properties 2.x, @noble/hashes and @noble/ciphers 2.x | see `pnpm-lock.yaml` | MIT     | None runs an install script                                                                    |
 
 Embedded fonts: Literata and Source Serif 4 (SIL OFL-1.1), which allows embedding in documents.
+
+## Windows edition (`desktop/`, Phase 20)
+
+Approved by the owner on 2026-12-24. Pinned in `desktop/pnpm-lock.yaml`.
+
+| Part                         | Version               | Licence                                                                            | Use                                                 |
+| ---------------------------- | --------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------- |
+| Electron                     | 45.8.2                | MIT (Chromium: BSD and others, notices included)                                   | Window and server process                           |
+| PostgreSQL for Windows (EDB) | 18.7-4                | PostgreSQL Licence; bundled libraries in `commandlinetools_3rd_party_licenses.txt` | Database, started by the program                    |
+| pg, @types/pg                | 8.23.1                | MIT                                                                                | Database updates and checks                         |
+| Atkinson Hyperlegible Next   | as in the app         | OFL-1.1 (`src/ui/font-LICENSE.txt`)                                                | Font of the first screens                           |
+| electron-builder             | 26.18.1               | MIT; NSIS inside it: zlib licence                                                  | Makes the installer; only its small NSIS part ships |
+| Chromium en-US dictionary    | 10-2, Electron 45.8.2 | SCOWL permission notice, BSD (Ispell) (`installer/spelling-en-US.txt`)             | Spelling without the internet (ADR-161)             |
+| @types/node                  | 24.10.1               | MIT                                                                                | Types for Electron's Node 24                        |

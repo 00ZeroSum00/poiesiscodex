@@ -195,6 +195,23 @@ describe("which folders count as backups of this installation", () => {
   });
 });
 
+describe("several backups a day (Windows edition, ADR-159)", () => {
+  it("keeps all of the last two days, and older days as usual", () => {
+    const all = [
+      "2026-12-24T18:00:00Z",
+      "2026-12-24T09:00:00Z",
+      "2026-12-22T18:00:00Z",
+      "2026-12-22T17:59:00Z",
+      "2026-12-22T09:00:00Z",
+      "2026-12-21T20:00:00Z",
+      "2026-12-21T08:00:00Z",
+    ].map((iso) => at(iso));
+    const names = (indexes: number[]) => indexes.map((i) => all[i]?.name);
+    expect(planRetention(all, undefined, 48).remove).toEqual(names([3, 4, 6]));
+    expect(planRetention(all).remove).toEqual(names([1, 3, 4, 6]));
+  });
+});
+
 describe("why a backup failed", () => {
   const err = (code: string) => Object.assign(new Error("x"), { code });
 

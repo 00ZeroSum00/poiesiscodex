@@ -46,3 +46,17 @@ src/generated/
 
 # Words that must never appear in a shared copy (pnpm share:copy)
 .share-private.txt
+
+# Windows edition: downloads (build output is covered above)
+/desktop/vendor/
+
+# Certificates and signing keys: they belong in environment variables or GitHub secrets
+/desktop/signing.json
+*.pfx
+*.p12
+*.p8
+*.cer
+*.crt
+*.keychain
+*.keychain-db
+*.mobileprovision

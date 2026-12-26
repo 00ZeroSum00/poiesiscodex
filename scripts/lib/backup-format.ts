@@ -27,6 +27,14 @@ export type BackupProblem = (typeof BACKUP_PROBLEMS)[number];
 export const BACKUP_PURPOSES = ["routine", "pre-upgrade", "pre-recover"] as const;
 export type BackupPurpose = (typeof BACKUP_PURPOSES)[number];
 
+/**
+ * Backups of the Windows edition name their books folder ("poiesiscodex-windows-1a2b3c4d").
+ * They can be put back into any production installation, and the other way round (ADR-159).
+ */
+const WINDOWS_STACK = /^poiesiscodex-windows-[0-9a-f]{8}$/;
+export const fromWindows = (stack: unknown): boolean =>
+  typeof stack === "string" && WINDOWS_STACK.test(stack);
+
 /** Top-level entries in the stored-files folder whose names start with this are not stored files. */
 export const RECOVER_ASIDE_PREFIX = ".recover-";
 

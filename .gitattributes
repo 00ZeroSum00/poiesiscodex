@@ -20,3 +20,6 @@
 /docs/ENVIRONMENT.md export-ignore
 /scripts/traceability.ts export-ignore
 /tests/unit/traceability.test.ts export-ignore
+# The Windows edition is a separate product (Phase 20).
+/desktop export-ignore
+/.github/workflows/release.yml export-ignore

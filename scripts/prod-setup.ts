@@ -1,6 +1,6 @@
 // `pnpm prod:setup`: installs and starts the production stack on this PC (ADR-133).
 //   pnpm prod:setup            (or: node scripts/prod-setup.ts)
-//   pnpm prod:setup -- --backup-dir <folder>      where backups go; asked for otherwise
+//   pnpm prod:setup -- --backup-dir <folder>      where to make the backup folder; asked for otherwise
 //   pnpm prod:setup -- --project poiesiscodex-rehearsal-x --port 3231 --settings <file>   (tests)
 //
 // Steps: check Docker and the port, choose the backup folder, write .env.production with new secrets (never printed,

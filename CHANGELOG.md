@@ -4,6 +4,7 @@ All notable changes to PoiesisCodex. Dates are UTC.
 
 ## [Unreleased]
 
+- **Installing with Docker**: name any place for your backups, such as your Documents folder, and setup makes the folder `PoiesisCodexBackups` there. Existing installations keep theirs.
 - **Licence**: free for noncommercial use under the PolyForm Noncommercial License 1.0.0, with permission to sell the books you write ([LICENSE.md](LICENSE.md), [WRITING-PERMISSION.md](WRITING-PERMISSION.md)).
 
 ## [1.3.1] — 2026-12-23

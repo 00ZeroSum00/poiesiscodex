@@ -174,6 +174,7 @@ function WriteInner({ novelId, language, readOnly }: WriteWorkspaceProps) {
   const editors = useRef(new Map<string, Editor>());
   const pendingFocus = useRef<string | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
+  const stopKeeping = useRef<(() => void) | null>(null);
   const anchorKey = `poiesis.write.anchor:${novelId}`;
 
   // Where to start: ?scene= in the address, else where the author last was, else the start.
@@ -227,6 +228,21 @@ function WriteInner({ novelId, language, readOnly }: WriteWorkspaceProps) {
   const scrollToScene = useCallback((sceneId: string, focus: boolean) => {
     const element = document.getElementById(`scene-${sceneId}`);
     element?.scrollIntoView({ block: "start" });
+    // Scenes around it change height while they load. The browser then holds whichever scene is
+    // at the top of the view, which isn't always this one, so its start would leave the view.
+    stopKeeping.current?.();
+    stopKeeping.current = keepPlace({
+      scroller: () => scroller.current,
+      target: () => {
+        const box = scroller.current;
+        const scene = document.getElementById(`scene-${sceneId}`);
+        if (!box || !scene) return null;
+        const margin = Number.parseFloat(getComputedStyle(scene).scrollMarginTop) || 0;
+        const down = scene.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        return box.scrollTop + down - margin;
+      },
+      loading: () => Boolean(scroller.current?.querySelector("[data-scene-loading]")),
+    });
     if (!focus) return;
     const editor = editors.current.get(sceneId);
     if (editor) editor.commands.focus("start");
@@ -286,6 +302,7 @@ function WriteInner({ novelId, language, readOnly }: WriteWorkspaceProps) {
         editor.commands.focus("start");
         return;
       }
+      stopKeeping.current?.();
       editor.chain().focus().setTextSelection(found).scrollIntoView().run();
       const at = editor.view.domAtPos(found.from + 1).node;
       const mark = (at instanceof HTMLElement ? at : at.parentElement)?.closest(".codex-mention");
@@ -340,6 +357,7 @@ function WriteInner({ novelId, language, readOnly }: WriteWorkspaceProps) {
         }
         clearInterval(timer);
         const found = findText(editor.state.doc, text);
+        stopKeeping.current?.();
         if (found) editor.chain().focus().setTextSelection(found).scrollIntoView().run();
         else editor.commands.focus("start");
       }, 100);
@@ -359,7 +377,6 @@ function WriteInner({ novelId, language, readOnly }: WriteWorkspaceProps) {
 
   // Working tabs (ADR-151): this workspace shows scenes, and remembers the place in them.
   const { registerView, takePlace, placeOf, settled, setPage } = useWorkingTabs();
-  const stopKeeping = useRef<(() => void) | null>(null);
   const returnTo = useCallback(
     (sceneId: string, place: TabPlace) => {
       stopKeeping.current?.();
@@ -1385,7 +1402,7 @@ function ManuscriptNavigator({
                               onScene(scene);
                             }}
                             className={cn(
-                              "flex w-full items-baseline gap-2 rounded-[var(--radius-control)] px-2 py-0.5 text-left text-ink-muted hover:bg-sunken hover:text-ink",
+                              "flex min-h-6 w-full items-baseline gap-2 rounded-[var(--radius-control)] px-2 py-0.5 text-left text-ink-muted hover:bg-sunken hover:text-ink",
                               scene.id === anchor.sceneId && "text-ink",
                             )}
                           >

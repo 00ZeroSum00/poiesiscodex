@@ -24,7 +24,7 @@ Open a terminal in that folder. On Windows, open the folder in File Explorer, ri
 node scripts/prod-setup.ts
 ```
 
-It asks where your backups should go. Press Enter for the suggested folder, or type another one; a different drive is safest. Then it builds and starts the app, which takes several minutes the first time and needs the internet.
+It asks where your backups should go. Press Enter for the suggested place, or type another one, such as your Documents folder; a different drive is safest. You don't need to make a folder: PoiesisCodex makes one named `PoiesisCodexBackups` in the place you name. Then it builds and starts the app, which takes several minutes the first time and needs the internet.
 
 ## 4. Create your account
 
@@ -51,11 +51,11 @@ From then on, open **http://localhost:3230** whenever Docker is running. **Help*
 
 ## Where your work is kept
 
-| What               | Where                                                                             |
-| ------------------ | --------------------------------------------------------------------------------- |
-| Books and pictures | In Docker's own storage (volumes `poiesiscodex_pgdata` and `poiesiscodex_assets`) |
-| Backups            | The folder you chose. To change it, edit `BACKUP_DIR` in `.env.production`        |
-| Settings           | `.env.production` in the PoiesisCodex folder                                      |
+| What               | Where                                                                                              |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| Books and pictures | In Docker's own storage (volumes `poiesiscodex_pgdata` and `poiesiscodex_assets`)                  |
+| Backups            | `PoiesisCodexBackups` in the place you chose. To change it, edit `BACKUP_DIR` in `.env.production` |
+| Settings           | `.env.production` in the PoiesisCodex folder                                                       |
 
 ## New versions
 

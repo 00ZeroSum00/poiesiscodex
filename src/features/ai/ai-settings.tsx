@@ -13,6 +13,7 @@ import { ModelBadges, ModelPicker } from "@/features/ai/model-picker.tsx";
 import { PersonaSettings } from "@/features/ai/persona-settings.tsx";
 import { useRun } from "@/features/ai/use-run.ts";
 import { apiFetch, errorMessage, newIdempotencyKey } from "@/features/api/client.ts";
+import { desktopBridge, useEdition } from "@/features/edition/edition.tsx";
 import type {
   AiStatusDto,
   CollectionDto,
@@ -34,7 +35,32 @@ interface Data {
   collections: CollectionDto[];
 }
 
+/** The Docker edition has this in its settings file; here the program asks and remembers it. */
+function CloudSwitch({ allowed, onChanged }: { allowed: boolean; onChanged: () => Promise<void> }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      busy={busy}
+      onClick={() => {
+        setBusy(true);
+        void (desktopBridge()?.setCloudAi(!allowed) ?? Promise.reject(new Error("no bridge")))
+          .then(onChanged)
+          .catch(() => {
+            toast.show({ title: "Cloud AI wasn't changed", tone: "danger" });
+          })
+          .finally(() => {
+            setBusy(false);
+          });
+      }}
+    >
+      {allowed ? "Turn cloud AI off" : "Allow cloud AI…"}
+    </Button>
+  );
+}
+
 export function AiSettings({ canManage }: { canManage: boolean }) {
+  const inWindowsProgram = useEdition() === "windows";
   const [data, setData] = useState<Data | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -80,9 +106,14 @@ export function AiSettings({ canManage }: { canManage: boolean }) {
         </p>
         <ul className="flex flex-col gap-1 text-control">
           <li>
-            Cloud AI on this server:{" "}
+            Cloud AI on this {inWindowsProgram ? "computer" : "server"}:{" "}
             <strong>{data.status.cloudAllowed ? "allowed (per connection)" : "off"}</strong>
           </li>
+          {inWindowsProgram && canManage ? (
+            <li>
+              <CloudSwitch allowed={data.status.cloudAllowed} onChanged={load} />
+            </li>
+          ) : null}
           {!data.status.encryptionKey && (
             <li className="text-danger">
               DATA_ENCRYPTION_KEY is not set, so API keys cannot be saved. Local connections without

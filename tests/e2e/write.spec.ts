@@ -531,6 +531,17 @@ test("a long chapter stays navigable", async ({ page }, testInfo) => {
   const mounted = await page.locator("[data-scene-editor]").count();
   expect(mounted).toBeLessThan(40);
 
+  // The scenes above the target arrive late, one after another, as on a busy computer: the
+  // target must stay where the jump put it.
+  for (const [i, wait] of [
+    [35, 800],
+    [34, 1600],
+    [33, 3000],
+  ] as const)
+    await page.route(`**/scenes/${at(scenes, i).id}/content`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      await route.fallback();
+    });
   // Jump from the contents to scene 37 and type there.
   if ((page.viewportSize()?.width ?? 0) < 768)
     await page.getByRole("button", { name: "Contents" }).click();
@@ -540,6 +551,14 @@ test("a long chapter stays navigable", async ({ page }, testInfo) => {
     .click();
   await expect(editorOf(page, "S37")).toBeInViewport({ timeout: 10_000 });
   await expect(editorOf(page, "S37")).toBeFocused();
+  await expect(page.locator("[data-scene-loading]")).toHaveCount(0, { timeout: 10_000 });
+  await page.waitForTimeout(500);
+  // Its start, not just any part of it.
+  const start = await page
+    .locator(`#scene-${at(scenes, 36).id}`)
+    .evaluate((scene) => scene.getBoundingClientRect().top);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(start).toBeLessThan(300);
   // Ctrl+Alt+Down goes to the next scene.
   await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
   await expect(editorOf(page, "S38")).toBeFocused();

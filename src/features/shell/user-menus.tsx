@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleHelp, LogOut, Monitor, Moon, ScrollText, Settings, Sun } from "lucide-react";
+import { CircleHelp, Lock, LogOut, Monitor, Moon, ScrollText, Settings, Sun } from "lucide-react";
 import { BrandIcon } from "@/components/ui/brand-icon.tsx";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
@@ -8,6 +8,7 @@ import { IconButton } from "@/components/ui/icon-button.tsx";
 import { Menu, MenuItem, MenuLabel, MenuSeparator } from "@/components/ui/menu.tsx";
 import { useToast } from "@/components/ui/toast.tsx";
 import { authClient } from "@/features/auth/auth-client.ts";
+import { desktopBridge, useEdition, usePinState } from "@/features/edition/edition.tsx";
 import { useTheme } from "@/features/theme/theme-provider.tsx";
 import type { Theme } from "@/shared/schemas/preferences.ts";
 
@@ -55,6 +56,9 @@ export function ThemeMenu() {
 
 export function AccountMenu({ user }: { user: { name: string; email: string } }) {
   const router = useRouter();
+  // The Windows program signs in by itself, with an address nobody needs to know.
+  const inBrowser = useEdition() !== "windows";
+  const pin = usePinState();
   return (
     <Menu
       label="Account"
@@ -64,7 +68,7 @@ export function AccountMenu({ user }: { user: { name: string; email: string } })
     >
       <MenuLabel>
         <span className="block font-medium text-ink">{user.name}</span>
-        <span className="block">{user.email}</span>
+        {inBrowser ? <span className="block">{user.email}</span> : null}
       </MenuLabel>
       <MenuSeparator />
       <MenuItem
@@ -91,17 +95,29 @@ export function AccountMenu({ user }: { user: { name: string; email: string } })
       >
         Help
       </MenuItem>
-      <MenuItem
-        icon={<LogOut size={16} aria-hidden />}
-        onSelect={() => {
-          void authClient.signOut().finally(() => {
-            router.replace("/sign-in");
-            router.refresh();
-          });
-        }}
-      >
-        Sign out
-      </MenuItem>
+      {pin?.set ? (
+        <MenuItem
+          icon={<Lock size={16} aria-hidden />}
+          onSelect={() => {
+            void desktopBridge()?.lockNow();
+          }}
+        >
+          Lock now
+        </MenuItem>
+      ) : null}
+      {inBrowser ? (
+        <MenuItem
+          icon={<LogOut size={16} aria-hidden />}
+          onSelect={() => {
+            void authClient.signOut().finally(() => {
+              router.replace("/sign-in");
+              router.refresh();
+            });
+          }}
+        >
+          Sign out
+        </MenuItem>
+      ) : null}
     </Menu>
   );
 }

@@ -3,8 +3,11 @@
 import { useState } from "react";
 import { Tabs } from "@/components/ui/tabs.tsx";
 import { AiSettings } from "@/features/ai/ai-settings.tsx";
+import { useEdition } from "@/features/edition/edition.tsx";
 import { AppearanceSettings } from "@/features/settings/appearance-settings.tsx";
+import { FilesSettings } from "@/features/settings/files-settings.tsx";
 import { PasswordSettings } from "@/features/settings/password-settings.tsx";
+import { PinSettings } from "@/features/settings/pin-settings.tsx";
 import { SessionSettings } from "@/features/settings/session-settings.tsx";
 import { StorageSettings } from "@/features/settings/storage-settings.tsx";
 import { SystemSettings } from "@/features/settings/system-settings.tsx";
@@ -32,13 +35,19 @@ export function SettingsTabs({
   /** The instance owner: sees the server's status (P16-01). */
   isOwner: boolean;
 }) {
+  const inWindowsProgram = useEdition() === "windows";
   return (
     <Tabs
       label="Settings sections"
       tabs={[
         { value: "appearance", label: "Appearance", content: <AppearanceSettings /> },
         { value: "ai", label: "AI models", content: <AiSettings canManage={canManageAi} /> },
-        { value: "sessions", label: "Password and sessions", content: <AccountSettings /> },
+        ...(inWindowsProgram
+          ? [
+              { value: "files", label: "Your files", content: <FilesSettings /> },
+              { value: "pin", label: "PIN and lock", content: <PinSettings /> },
+            ]
+          : [{ value: "sessions", label: "Password and sessions", content: <AccountSettings /> }]),
         {
           value: "storage",
           label: "Storage",

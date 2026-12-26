@@ -7,6 +7,7 @@ import { cache, type ReactNode } from "react";
 import { Providers } from "@/features/shell/providers.tsx";
 import { currentActor } from "@/server/auth/page-session.ts";
 import { db } from "@/server/db/client.ts";
+import { edition } from "@/server/env.ts";
 import { logger } from "@/server/logging/logger.ts";
 import { getPreferences } from "@/server/services/preferences/preferences.ts";
 import type { Preferences } from "@/shared/schemas/preferences.ts";
@@ -52,7 +53,9 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en" data-theme={preferences?.theme ?? "dark"}>
       <body className="bg-paper text-ink antialiased">
-        <Providers preferences={preferences}>{children}</Providers>
+        <Providers preferences={preferences} edition={edition()}>
+          {children}
+        </Providers>
       </body>
     </html>
   );

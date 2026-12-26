@@ -1,3 +1,4 @@
+import type { Edition } from "@/shared/system/edition.ts";
 import {
   BACKUP_STALE_HOURS,
   BACKUP_UNFINISHED_HOURS,
@@ -14,7 +15,11 @@ export interface StatusLine {
 }
 
 /** One sentence per thing that needs the owner's attention, worst first; one OK line if none. */
-export function systemProblems(status: SystemStatusDto, now: Date = new Date()): StatusLine[] {
+export function systemProblems(
+  status: SystemStatusDto,
+  now: Date = new Date(),
+  edition: Edition = "server",
+): StatusLine[] {
   const lines: StatusLine[] = [];
   if (status.database.state === "fail")
     lines.push({ tone: "danger", text: "The database can't be reached. Writing is not possible." });
@@ -45,7 +50,7 @@ export function systemProblems(status: SystemStatusDto, now: Date = new Date()):
       tone: "warn",
       text: `Disk space is low: ${formatBytes(disk.freeBytes)} free. The app warns below ${formatBytes(disk.warnBelowBytes)}.`,
     });
-  lines.push(...backupProblems(status.backups, now));
+  lines.push(...backupProblems(status.backups, now, edition));
   if (lines.length === 0) lines.push({ tone: "ok", text: "Everything is working." });
   return lines;
 }
@@ -65,7 +70,11 @@ export function backupProblemText(problem: BackupProblemCode): string {
 }
 
 /** Backup warnings (ADR-134): failed, unfinished, missing, too old, drive filling up. */
-export function backupProblems(backups: SystemStatusDto["backups"], now: Date): StatusLine[] {
+export function backupProblems(
+  backups: SystemStatusDto["backups"],
+  now: Date,
+  edition: Edition = "server",
+): StatusLine[] {
   if (!backups.available) {
     return [
       { tone: "warn", text: "The backup record can't be read, so backups can't be checked." },
@@ -95,7 +104,10 @@ export function backupProblems(backups: SystemStatusDto["backups"], now: Date): 
   if (lastSuccess === null) {
     lines.push({
       tone: "warn",
-      text: "No backup has been made yet. Run node scripts/prod-backup.ts in the PoiesisCodex folder and add the daily scheduled backup.",
+      text:
+        edition === "windows"
+          ? "No backup has been made yet."
+          : "No backup has been made yet. Run node scripts/prod-backup.ts in the PoiesisCodex folder and add the daily scheduled backup.",
     });
   } else {
     if (hoursSince(lastSuccess.finishedAt, now) > BACKUP_STALE_HOURS) {

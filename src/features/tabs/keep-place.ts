@@ -1,6 +1,6 @@
 // Scrolls a view back to where it was (ADR-151). Text, pictures and neighbouring scenes arrive
-// one after another and push the place away, so it is held for a moment once it is there. The
-// author's own scrolling, typing or clicking ends it at once.
+// one after another and push the place away, so it is held until nothing has moved it for a
+// moment, and no longer than WAIT_MS. The author's own scrolling, typing or clicking ends it at once.
 
 const LOOK_MS = 50;
 const WAIT_MS = 8000;
@@ -14,9 +14,12 @@ export function keepPlace(options: {
   /** Called once, when the text is there. */
   onThere?: () => void;
   onDone?: () => void;
+  /** Something that can still push the place away is loading: keep holding. */
+  loading?: () => boolean;
 }): () => void {
   const started = Date.now();
-  let there: number | null = null;
+  let there = false;
+  let still = started;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ended = false;
   const end = () => {
@@ -32,15 +35,19 @@ export function keepPlace(options: {
     const visible = scroller !== null && scroller.clientHeight > 0;
     let target = visible ? options.target() : null;
     if (scroller && target !== null) {
-      if (there === null) {
-        there = Date.now();
+      if (!there) {
+        there = true;
+        still = Date.now();
         options.onThere?.();
         target = options.target() ?? target;
       }
-      if (Math.abs(scroller.scrollTop - target) > 1) scroller.scrollTop = target;
+      const before = scroller.scrollTop;
+      if (Math.abs(before - target) > 1) scroller.scrollTop = target;
+      // At the end of the text the wanted position can't be reached: that isn't a move.
+      if (scroller.scrollTop !== before || options.loading?.()) still = Date.now();
     }
     const now = Date.now();
-    if (there === null ? now - started > WAIT_MS : now - there > HOLD_MS) end();
+    if (now - started > WAIT_MS || (there && now - still > HOLD_MS)) end();
     else timer = setTimeout(look, LOOK_MS);
   };
   for (const name of INPUT) window.addEventListener(name, end, { capture: true, passive: true });

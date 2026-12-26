@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import type { Edition } from "@/shared/system/edition.ts";
 
 // Server configuration, validated once. Secrets live only here and are never sent to the
 // browser or written to logs.
@@ -43,6 +44,8 @@ const envSchema = z.object({
   AI_LOCAL_ENDPOINTS: z
     .string()
     .default("http://127.0.0.1:11434,http://localhost:11434,http://host.docker.internal:11434"),
+  /** Set by the program for Windows (ADR-157). */
+  POIESIS_EDITION: z.enum(["server", "windows"]).default("server"),
   /** The deterministic test provider (ADR-082). Only for automated tests. */
   AI_MOCK: z.enum(["on", "off"]).default("off"),
 });
@@ -71,6 +74,11 @@ export function parseServerEnv(source: Record<string, string | undefined>): Serv
 export function serverEnv(): ServerEnv {
   cached ??= parseServerEnv(process.env);
   return cached;
+}
+
+/** Read by the root layout, which must also render when the configuration is not valid. */
+export function edition(): Edition {
+  return process.env.POIESIS_EDITION === "windows" ? "windows" : "server";
 }
 
 export function appOrigin(): string {

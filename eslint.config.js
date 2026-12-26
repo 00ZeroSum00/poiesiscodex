@@ -16,6 +16,8 @@ export default tseslint.config(
       "next-env.d.ts",
       "test-results*/",
       "playwright-report*/",
+      "desktop/build/",
+      "desktop/vendor/",
     ],
   },
   // Next.js, React, hooks and jsx-a11y rules (eslint-config-next supports ESLint 10).
@@ -54,7 +56,7 @@ export default tseslint.config(
   },
   {
     // Command-line scripts report to the terminal.
-    files: ["scripts/**"],
+    files: ["scripts/**", "desktop/scripts/**"],
     rules: { "no-console": "off" },
   },
   {
@@ -66,7 +68,23 @@ export default tseslint.config(
     },
   },
   {
-    files: ["**/*.js", "**/*.mjs"],
+    // node:test runs a file's tests in order by itself; `test()` isn't awaited.
+    files: ["desktop/tests/**"],
+    rules: {
+      "@typescript-eslint/no-floating-promises": [
+        "error",
+        { allowForKnownSafeCalls: [{ from: "package", name: "test", package: "node:test" }] },
+      ],
+    },
+  },
+  {
+    // The program's own screens: plain scripts, run by the page as they are.
+    files: ["desktop/src/ui/*.{js,cjs}"],
+    languageOptions: { globals: { ...globals.browser }, sourceType: "script" },
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
+    files: ["**/*.js", "**/*.mjs", "**/*.cjs"],
     ...tseslint.configs.disableTypeChecked,
   },
 );

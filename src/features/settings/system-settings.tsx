@@ -4,6 +4,8 @@ import { CircleAlert, CircleCheck, RefreshCw, TriangleAlert } from "lucide-react
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
 import { apiFetch, errorMessage } from "@/features/api/client.ts";
+import { useEdition } from "@/features/edition/edition.tsx";
+import { WindowsSettings } from "@/features/settings/windows-settings.tsx";
 import type { SystemStatusDto } from "@/shared/schemas/system.ts";
 import {
   backupDriveSummary,
@@ -27,6 +29,7 @@ const TONE = {
 const when = (iso: string) => new Date(iso).toLocaleString();
 
 export function SystemSettings() {
+  const edition = useEdition();
   const [status, setStatus] = useState<SystemStatusDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -66,8 +69,8 @@ export function SystemSettings() {
         </Button>
       </div>
       <p className="text-ink-muted">
-        The version of PoiesisCodex on this server, the state of its database and storage, and its
-        backups.
+        The version of PoiesisCodex on this {edition === "windows" ? "computer" : "server"}, the
+        state of its database and storage, and its backups.
       </p>
       {error ? (
         <p role="alert" className="text-danger">
@@ -78,7 +81,7 @@ export function SystemSettings() {
       ) : (
         <>
           <ul aria-label="Status" className="flex flex-col gap-1">
-            {systemProblems(status, now).map((line) => {
+            {systemProblems(status, now, edition).map((line) => {
               const { Icon, className } = TONE[line.tone];
               return (
                 <li key={line.text} className={`flex items-start gap-2 ${className}`}>
@@ -124,6 +127,7 @@ export function SystemSettings() {
           </dl>
         </>
       )}
+      {edition === "windows" ? <WindowsSettings /> : null}
     </section>
   );
 }
